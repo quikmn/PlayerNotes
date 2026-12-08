@@ -11,7 +11,8 @@ local app = UI:NewApp({
 	aliases = { "/playernotes" },
 	shortSettings = false, -- "/note <text>" notes your target, so settings are "/note set chat off"
 	chatSearch = false,    -- and "/note search <words>" would be a note; "/note search" alone opens the search box
-	windowDesc = "the notes window: every note, search, options",
+	windowDesc = "the notes window: every note, search, settings",
+	subtitle = "Notes on players",
 	frameName = "PlayerNotes",
 	tagline = "Your own notes on players, shown in tooltips, chat, menus and lists. They never leave this computer.",
 	accent = { 1, 0.70, 0.28 },
@@ -168,7 +169,7 @@ app:Section("notes", "Notes", function(stack)
 	})
 end)
 
-app:Section("options", "Options", function(stack)
+app:Section("options", "Settings", function(stack)
 	UI.Header(stack, "Where notes show", "Turn off any place you don't want to see them.")
 	app:Widget(stack, "tooltip")
 	if app:GetSetting("tipsolid") then app:Widget(stack, "tipsolid") end
