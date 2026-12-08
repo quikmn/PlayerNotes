@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Windows no longer jump when you drag them: the notes window and the note editor follow your mouse and stay where you put them.
+
 ## v0.5.4 (2026-12-08)
 - Escape in the notes search box clears the search (there is a small x in the box too); Escape again leaves the box.
 

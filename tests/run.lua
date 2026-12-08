@@ -647,6 +647,7 @@ step("notes window: list, search, edit, delete, add by name, Escape", function()
 	eq(add.box:GetText(), "pipe", "search kept")
 	add.box:SetText("")
 	add.box:GetScript("OnTextChanged")(add.box, true)
+	w:GetScript("OnDragStart")(w)
 	w:GetScript("OnDragStop")(w)
 	check(type(PlayerNotesDB.window) == "table", "position not saved")
 	w:GetScript("OnKeyDown")(w, "ESCAPE")
@@ -657,8 +658,15 @@ end)
 step("editor remembers where you dragged it and uses the window's theme colours", function()
 	local f = ns.OpenEditor("Mover")
 	local gp = f.GetPoint
+	-- moving is the family's own (EverlookUI 30): never the game's mover or its clamping
+	rawset(f, "StartMoving", function() error("the game's mover must not be used") end)
+	check(not f:IsClampedToScreen(), "the game's clamping is off")
+	f:GetScript("OnDragStart")(f)
+	check(LibStub("EverlookUI-1").IsMoving(f) == "move", "a drag moves the editor with our mover")
 	f.GetPoint = function() return "TOPLEFT", nil, "TOPLEFT", 120.4, -80.6 end
 	f:GetScript("OnDragStop")(f)
+	rawset(f, "StartMoving", nil)
+	check(not LibStub("EverlookUI-1").IsMoving(), "letting go ends it")
 	f.GetPoint = gp
 	local p = PlayerNotesDB.editor
 	check(type(p) == "table" and p[1] == "TOPLEFT" and p[3] == 120 and p[4] == -81, "editor position not saved")

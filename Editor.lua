@@ -86,6 +86,9 @@ local function RestorePosition(f)
 	f:ClearAllPoints()
 	if type(p) == "table" and type(p[1]) == "string" then
 		f:SetPoint(p[1], UIParent, p[2] or p[1], tonumber(p[3]) or 0, tonumber(p[4]) or 0)
+		-- a place the game's mover saved by another corner: by its top left from now on
+		local lib = p[1] ~= "TOPLEFT" and LibStub and LibStub("EverlookUI-1", true)
+		if lib and lib.HoldTopLeft then lib.HoldTopLeft(f) end
 	else
 		f:SetPoint("CENTER", 0, 160)
 	end
@@ -99,15 +102,8 @@ local function Build()
 	RestorePosition(f)
 	f:SetFrameStrata("FULLSCREEN_DIALOG") -- above the notes window (DIALOG), which opens it
 	f:SetToplevel(true)
-	f:SetClampedToScreen(true)
-	f:EnableMouse(true)
-	f:SetMovable(true)
-	f:RegisterForDrag("LeftButton")
-	f:SetScript("OnDragStart", f.StartMoving)
-	f:SetScript("OnDragStop", function(self)
-		self:StopMovingOrSizing()
-		SavePosition(self)
-	end)
+	-- moving: the family's own mover (EverlookUI 30), never the game's
+	LibStub("EverlookUI-1").Movable(f, { name = "PlayerNotes: editor", onMoved = SavePosition })
 	f:Hide()
 	Solid(f, "BACKGROUND", C.bg):SetAllPoints()
 	Border(f, C.border)
