@@ -7,6 +7,7 @@ local U = ns.Util
 local app = UI:NewApp({
 	name = "Player Notes",
 	addon = ADDON,
+	banner = "Interface\\AddOns\\" .. ADDON .. "\\Media\\NotesBanner", -- the night picture on top of the first page and on its /edb page
 	slash = "/note",
 	aliases = { "/playernotes" },
 	shortSettings = false, -- "/note <text>" notes your target, so settings are "/note set chat off"
