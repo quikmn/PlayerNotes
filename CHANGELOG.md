@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.3 (2026-12-08)
 - The note editor has a Cancel button, and says that Escape cancels.
 - Cancelling a new note leaves the notes window as it was: the name you typed and your search are still there.
 
