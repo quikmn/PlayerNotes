@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.5 (2026-12-08)
 - Windows no longer jump when you drag them: the notes window and the note editor follow your mouse and stay where you put them.
 
 ## v0.5.4 (2026-12-08)
