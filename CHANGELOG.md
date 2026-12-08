@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- "Note on my target" on the /edb page is now a link at the top, so opening the page never starts a note by itself.
+
 ## v0.5.1 (2026-12-08)
 - A picture at the top of Notes and of its page in the EverlookDB window (/edb): a journal by candlelight.
 

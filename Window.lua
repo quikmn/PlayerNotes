@@ -217,7 +217,7 @@ if UI.RegisterHomePage then
 			{ label = "Notes list", icon = "list", desc = "Every note, with a search over names and notes.",
 				value = function() return tostring(Count()) end,
 				onClick = function() app:Open("notes") end },
-			{ label = "Note on my target", icon = "target", desc = "Add or edit the note on the player you have targeted.",
+			{ label = "Note on my target", icon = "target", action = true, desc = "Add or edit the note on the player you have targeted.",
 				value = function() return (TargetLabel()) end,
 				shown = function() return TargetName() ~= nil end,
 				onClick = NoteOnTarget },
