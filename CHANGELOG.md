@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.2 (2026-12-08)
 - "Note on my target" on the /edb page is now a link at the top, so opening the page never starts a note by itself.
 
 ## v0.5.1 (2026-12-08)
