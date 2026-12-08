@@ -123,11 +123,15 @@ app:Section("notes", "Notes", function(stack)
 				or ("'" .. U.Escape(name) .. "' is not a player name: letters only, like Bob or Bob-Realm."))
 			return
 		end
-		box:SetText("")
 		box:ClearFocus()
-		search = ""
-		stack:RefreshAll()
-		ns.OpenEditor(name)
+		-- what you typed (and the search it makes) stays until the note is saved: cancelling the editor leaves the
+		-- window as it was
+		ns.OpenEditor(name, nil, function()
+			if U.Trim(box:GetText() or "") ~= name then return end
+			box:SetText("")
+			search = ""
+			stack:RefreshAll()
+		end)
 	end
 	UI.Input(stack, {
 		placeholder = "Search, or a name to add a note", width = 300,

@@ -158,18 +158,24 @@ local function Build()
 		del.label:SetText("Delete")
 		f:Delete()
 	end)
-	del:SetPoint("RIGHT", save, "LEFT", -8, 0)
+	-- a way out you can see: closes without changing the note (the same as Escape)
+	local cancel = Button(f, "Cancel", nil, function() f:Hide() end)
+	cancel:SetPoint("RIGHT", save, "LEFT", -8, 0)
+	f.cancel = cancel
+	del:SetPoint("RIGHT", cancel, "LEFT", -8, 0)
 	f.del = del
 
-	function f:Open(name, realm)
+	-- onDone(): called when the note was saved or deleted here, not when the editor was closed without a change
+	function f:Open(name, realm, onDone)
 		local key, n, r = ns.Key(name, realm)
 		if not key then return end
 		self.n, self.r = n, r
+		self.onDone = onDone
 		local label = ns.Label({ name = n, realm = r })
 		self.titleBar:SetTitle("Note on " .. label)
 		local e = ns.Get(n, r)
 		self.box:SetText(e and e.text or "")
-		self.info:SetText(e and ("Set " .. ns.Date(e) .. ". Enter saves, Escape closes.") or "Enter saves, Escape closes.")
+		self.info:SetText(e and ("Set " .. ns.Date(e) .. ". Enter saves, Escape cancels.") or "Enter saves, Escape cancels.")
 		self.del.armed = nil
 		self.del.label:SetText("Delete")
 		self.del:SetShown(e ~= nil)
@@ -180,23 +186,27 @@ local function Build()
 
 	-- No chat line: the window closing (and the notes list updating) is the answer.
 	function f:Save()
+		local done = self.onDone
 		ns.Set(self.n, self.r, self.box:GetText())
 		self:Hide()
+		if done then done() end
 	end
 
 	function f:Delete()
+		local done = self.onDone
 		ns.Delete(self.n, self.r)
 		self:Hide()
+		if done then done() end
 	end
 
 	f:SetScript("OnShow", function() end)
-	f:SetScript("OnHide", function() box:ClearFocus() end)
+	f:SetScript("OnHide", function(self) self.onDone = nil; box:ClearFocus() end)
 	CloseOnEscape(f)
 	return f
 end
 
-function ns.OpenEditor(name, realm)
+function ns.OpenEditor(name, realm, onDone)
 	editor = editor or Build()
-	editor:Open(name, realm)
+	editor:Open(name, realm, onDone)
 	return editor
 end

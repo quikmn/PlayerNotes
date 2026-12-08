@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- The note editor has a Cancel button, and says that Escape cancels.
+- Cancelling a new note leaves the notes window as it was: the name you typed and your search are still there.
+
 ## v0.5.2 (2026-12-08)
 - "Note on my target" on the /edb page is now a link at the top, so opening the page never starts a note by itself.
 
