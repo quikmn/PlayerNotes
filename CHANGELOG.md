@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The note editor and the notes window share the same slim title bar: drag it to move the window; close sits on the right.
+
 ## v0.4.0 (2026-12-08)
 
 - Has its own page in the EverlookDB window (/edb): how many notes you have, your notes list, and a note on your target in one click.

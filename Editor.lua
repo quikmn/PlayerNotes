@@ -95,7 +95,7 @@ ns.RestoreEditorPosition = RestorePosition
 local function Build()
 	LoadTheme()
 	local f = CreateFrame("Frame", "PlayerNotesEditor", UIParent)
-	f:SetSize(380, 124)
+	f:SetSize(380, 122)
 	RestorePosition(f)
 	f:SetFrameStrata("FULLSCREEN_DIALOG") -- above the notes window (DIALOG), which opens it
 	f:SetToplevel(true)
@@ -115,22 +115,17 @@ local function Build()
 	line:SetPoint("TOPLEFT")
 	line:SetPoint("TOPRIGHT")
 	line:SetHeight(2)
+	f.accentLine = line
 
-	f.title = Text(f, 14, C.text)
-	f.title:SetPoint("TOPLEFT", 14, -12)
-	f.title:SetPoint("RIGHT", -36, 0)
-
-	local close = CreateFrame("Button", nil, f)
-	close:SetSize(24, 24)
-	close:SetPoint("TOPRIGHT", -6, -6)
-	close.label = Text(close, 14, C.muted)
-	close.label:SetPoint("CENTER")
-	close.label:SetText("x")
-	close:SetScript("OnClick", function() f:Hide() end)
+	-- the same title bar as every window of ours: the name on the left, close on the right; it drags the window
+	local UI = LibStub("EverlookUI-1")
+	f.eluiTheme = (ns.app and ns.app.T) or UI.Theme
+	UI.TitleBar(f, { title = "Note", icon = "note" })
+	local TOP = (UI.TITLEBAR_H or 28) + 8
 
 	local box = CreateFrame("EditBox", nil, f)
 	box:SetSize(352, 26)
-	box:SetPoint("TOPLEFT", 14, -38)
+	box:SetPoint("TOPLEFT", 14, -TOP)
 	box:SetAutoFocus(false)
 	box:SetMaxLetters(ns.MAX_LEN)
 	box:SetTextInsets(8, 8, 0, 0)
@@ -171,7 +166,7 @@ local function Build()
 		if not key then return end
 		self.n, self.r = n, r
 		local label = ns.Label({ name = n, realm = r })
-		self.title:SetText("Note on " .. label)
+		self.titleBar:SetTitle("Note on " .. label)
 		local e = ns.Get(n, r)
 		self.box:SetText(e and e.text or "")
 		self.info:SetText(e and ("Set " .. ns.Date(e) .. ". Enter saves, Escape closes.") or "Enter saves, Escape closes.")
