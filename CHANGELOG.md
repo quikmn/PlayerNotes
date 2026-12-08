@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.4 (2026-12-08)
 - Escape in the notes search box clears the search (there is a small x in the box too); Escape again leaves the box.
 
 ## v0.5.3 (2026-12-08)
