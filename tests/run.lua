@@ -791,6 +791,51 @@ step("surnames (regional unique names): same first name, different surname, diff
 	db.notes = savedNotes
 end)
 
+step("EverlookDB home page: note count, rows, the gold button follows your target", function()
+	local UI = LibStub("EverlookUI-1")
+	local page = UI.homePages.PlayerNotes
+	check(page, "registered")
+	eq(UI.HomePageOf("PlayerNotes").title, "Notes", "title from the family")
+	local labels = {}
+	for _, r in ipairs(page.rows) do labels[#labels + 1] = r.label end
+	eq(table.concat(labels, ","), "Notes list,Note on my target,Settings", "rows")
+	local saved = ns.db.notes
+	ns.db.notes = {}
+	eq(page.status(), "No notes yet. Right-click a player > Add note.")
+	ns.Set("Alpha", nil, "one"); ns.Set("Beta", nil, "two")
+	eq(page.status(), "2 notes")
+	if ns.app:IsShown() then ns.app:Close() end
+	page.rows[1].onClick(); check(ns.app:IsShown() and ns.app.current == "notes", "notes list"); ns.app:Close()
+	page.rows[3].onClick(); eq(ns.app.current, "options", "settings row"); ns.app:Close()
+	page.settings(); eq(ns.app.current, "options"); ns.app:Close()
+	-- no player targeted: no target row, the gold button opens the notes
+	MOCK.secretsOn = false
+	MOCK.units.target = nil
+	check(not page.rows[2].shown(), "no target row")
+	eq(page.primary.label(), "Open notes")
+	page.primary.onClick(); eq(ns.app.current, "notes"); ns.app:Close()
+	-- an NPC target is not a player
+	MOCK.units.target = { name = "Hogger" }
+	local isPlayer = UnitIsPlayer
+	UnitIsPlayer = function() return false end
+	check(not page.rows[2].shown(), "NPC: no target row")
+	eq(page.primary.label(), "Open notes", "NPC: open notes")
+	UnitIsPlayer = isPlayer
+	-- a player targeted: the row and the gold button open the editor on them
+	MOCK.units.target = { name = "Targ" }
+	check(page.rows[2].shown(), "target row")
+	eq(page.primary.label(), "Note on Targ")
+	page.primary.onClick()
+	check(PlayerNotesEditor:IsShown() and PlayerNotesEditor.title:GetText() == "Note on Targ", "editor from the gold button")
+	PlayerNotesEditor:Hide()
+	page.rows[2].onClick()
+	check(PlayerNotesEditor:IsShown(), "editor from the row")
+	PlayerNotesEditor:Hide()
+	MOCK.units.target = nil
+	MOCK.secretsOn = true
+	ns.db.notes = saved
+end)
+
 step("no errors reported", function()
 	check(#MOCK.errors == 0, "errors: " .. table.concat(MOCK.errors, "\n"))
 end)

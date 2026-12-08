@@ -193,3 +193,46 @@ ns.listeners[#ns.listeners + 1] = function() app:Refresh() end
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_TARGET_CHANGED")
 events:SetScript("OnEvent", function() if app:IsShown() then app:Refresh() end end)
+
+-- The page in the EverlookDB window (/edb): how many notes, and a note on your target in one click.
+local function TargetLabel()
+	local n, r = TargetName()
+	if n then return ns.Label({ name = n, realm = r or ns.OwnRealm() }), n, r end
+end
+local function NoteOnTarget()
+	local _, n, r = TargetLabel()
+	if n then ns.OpenEditor(n, r) end
+end
+
+if UI.RegisterHomePage then
+	ns.home = UI.RegisterHomePage({
+		addon = ADDON,
+		status = function()
+			local n = Count()
+			if n == 0 then return "No notes yet. Right-click a player > Add note." end
+			return n == 1 and "1 note" or (n .. " notes")
+		end,
+		rows = {
+			{ label = "Notes list", icon = "list", desc = "Every note, with a search over names and notes.",
+				value = function() return tostring(Count()) end,
+				onClick = function() app:Open("notes") end },
+			{ label = "Note on my target", icon = "target", desc = "Add or edit the note on the player you have targeted.",
+				value = function() return (TargetLabel()) end,
+				shown = function() return TargetName() ~= nil end,
+				onClick = NoteOnTarget },
+			{ label = "Settings", icon = "sliders", desc = "Where notes show: tooltips, chat, menus, group joins.",
+				onClick = function() app:Open("options") end },
+		},
+		primary = {
+			label = function()
+				local label = TargetLabel()
+				return label and ("Note on " .. label) or "Open notes"
+			end,
+			onClick = function()
+				if TargetName() then NoteOnTarget() else app:Open("notes") end
+			end,
+		},
+		open = function() app:Open("notes") end,
+		settings = function() app:Open("options") end,
+	})
+end

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Has its own page in the EverlookDB window (/edb): how many notes you have, your notes list, and a note on your target in one click.
+
 ## v0.3.3 (2026-12-08)
 
 - The options page is now called Settings, like in every EverlookDB addon, and the sidebar says "Notes on players".
