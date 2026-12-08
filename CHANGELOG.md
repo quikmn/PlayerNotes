@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.1 (2026-12-08)
 - A picture at the top of Notes and of its page in the EverlookDB window (/edb): a journal by candlelight.
 
 ## v0.5.0 (2026-12-08)
