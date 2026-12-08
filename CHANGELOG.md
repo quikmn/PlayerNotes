@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.0 (2026-12-08)
 
 - The note editor and the notes window share the same slim title bar: drag it to move the window; close sits on the right.
 
