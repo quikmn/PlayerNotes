@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.6 (2026-12-19)
 - Buttons keep their whole border now. At some UI scales, a side of the Edit and Delete buttons could go missing.
 
 ## v0.5.5 (2026-12-08)
