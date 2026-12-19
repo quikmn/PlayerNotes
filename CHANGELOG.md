@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Buttons keep their whole border now. At some UI scales, a side of the Edit and Delete buttons could go missing.
+
 ## v0.5.5 (2026-12-08)
 - Windows no longer jump when you drag them: the notes window and the note editor follow your mouse and stay where you put them.
 
