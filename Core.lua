@@ -94,7 +94,7 @@ end
 local function AsciiLower(s) return (s:gsub("[A-Z]", function(c) return string.char(c:byte() + 32) end)) end
 local function AsciiUpper(s) return (s:gsub("[a-z]", function(c) return string.char(c:byte() - 32) end)) end
 
--- Key("Bob"), Key("Bob-Realm"), Key("Bob", "Some Realm") -> key, Name, Realm.
+-- Key("Bob"), Key("Bob-Realm"), Key("Bob Surname"), Key("Bob", "Some Realm") -> key, Name, Realm.
 -- nil for secret, empty or impossible names.
 function ns.Key(name, realm)
 	if U.Secret(realm) then return nil end
@@ -104,6 +104,8 @@ function ns.Key(name, realm)
 	realm = U.Plain(realm)
 	if not realm then
 		local n, r = name:match("^([^%-]+)%-(.+)$")
+		-- WoW Forever chat senders come as "Name Surname" (a space, no hyphen)
+		if not n then n, r = name:match("^(%S+)%s+(%S+)$") end
 		if n then name, realm = n, r end
 	end
 	-- Letters only (any non-ASCII byte counts as a letter: names like Zoë).
