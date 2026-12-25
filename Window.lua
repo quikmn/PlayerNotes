@@ -118,13 +118,28 @@ local function Count()
 	return n
 end
 
+-- "12 notes, 3 of them this week. Click one to edit it." or "No notes yet."
+function ns.Summary()
+	local n, week = 0, 0
+	local since = time() - 7 * 86400
+	for _, e in pairs(ns.db and ns.db.notes or {}) do
+		n = n + 1
+		if e.date and e.date >= since then week = week + 1 end
+	end
+	if n == 0 then return "No notes yet." end
+	local s = n == 1 and "1 note" or (n .. " notes")
+	if week == n then s = s .. (n == 1 and ", from this week" or ", all from this week")
+	elseif week > 0 then s = s .. ", " .. week .. " of them this week" end
+	return s .. ". Click one to edit it."
+end
+
 local function TargetName()
 	local n, r = ns.UnitNameParts("target")
 	if n and ns.Key(n, r) then return n, r end
 end
 
 app:Section("notes", "Notes", function(stack)
-	UI.Header(stack, "Notes", "Your notes on players. Click one to edit it.")
+	UI.Header(stack, "Notes", ns.Summary) -- the line under the title: what is true now
 	local list
 	-- One box: typing searches names and notes; the button (or Enter on a player's name) adds or edits that
 	-- player's note. A bad name says why, with an example.
@@ -171,10 +186,12 @@ app:Section("notes", "Notes", function(stack)
 	end)
 	-- nothing to list: say which of the two it is (no notes at all, or none with these words)
 	local function emptyText()
-		if Count() == 0 then return "No notes yet. Right-click a player > Add note, or type a name above." end
+		if Count() == 0 then return false end -- the block below says it
 		if ns.EnterAdds(search) then return "No note on " .. U.Escape(search) .. " yet. Enter adds one." end
 		return "No note has \"" .. U.Escape(U.Short(search, 30)) .. "\" in it."
 	end
+	UI.Empty(stack, { icon = "note", shown = function() return Count() == 0 end,
+		text = "No notes yet. Type a name above, or right-click a player and pick Add note." })
 	list = UI.List(stack, {
 		items = function() return ns.Filtered() end,
 		rowHeight = 40,
@@ -234,7 +251,7 @@ if UI.RegisterHomePage then
 		status = function()
 			local n = Count()
 			if n == 0 then return "No notes yet. Right-click a player > Add note." end
-			return n == 1 and "1 note" or (n .. " notes")
+			return (ns.Summary():gsub("%. Click one to edit it%.$", ""))
 		end,
 		rows = {
 			{ label = "Notes list", icon = "list", desc = "Every note, with a search over names and notes.",

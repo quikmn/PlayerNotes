@@ -840,7 +840,9 @@ step("EverlookDB home page: note count, rows, the gold button follows your targe
 	ns.db.notes = {}
 	eq(page.status(), "No notes yet. Right-click a player > Add note.")
 	ns.Set("Alpha", nil, "one"); ns.Set("Beta", nil, "two")
-	eq(page.status(), "2 notes")
+	eq(page.status(), "2 notes, all from this week")
+	ns.Get("Alpha").date = time() - 30 * 86400
+	eq(page.status(), "2 notes, 1 of them this week")
 	if ns.app:IsShown() then ns.app:Close() end
 	page.rows[1].onClick(); check(ns.app:IsShown() and ns.app.current == "notes", "notes list"); ns.app:Close()
 	page.rows[3].onClick(); eq(ns.app.current, "options", "settings row"); ns.app:Close()
@@ -912,9 +914,22 @@ step("notes list: read once until a note or the search changes; empty says why; 
 	type_("Newname")
 	check(list.empty:GetText():find("No note on Newname yet", 1, true), "a name without a note: " .. tostring(list.empty:GetText()))
 	type_("")
+	-- the line under the title says what is true now
+	local a, z = ns.Get("Amy"), ns.Get("Zed")
+	a.date, z.date = time() - 20 * 86400, time() - 86400
+	eq(ns.Summary(), "2 notes, 1 of them this week. Click one to edit it.")
+	ns.Changed()
+	eq(ns.app.window.pageDesc:GetText(), "2 notes, 1 of them this week. Click one to edit it.", "on the page")
+	z.date = time() - 20 * 86400; eq(ns.Summary(), "2 notes. Click one to edit it.")
+	a.date, z.date = time(), time(); eq(ns.Summary(), "2 notes, all from this week. Click one to edit it.")
 	ns.db.notes = {}
 	ns.Changed()
-	check(list.empty:IsShown() and list.empty:GetText():find("No notes yet", 1, true), "no notes at all: " .. tostring(list.empty:GetText()))
+	eq(ns.Summary(), "No notes yet.")
+	eq(ns.app.window.pageDesc:GetText(), "No notes yet.", "the page follows")
+	check(not list.empty:IsShown(), "no notes at all: not the list's line")
+	local block
+	for _, w in ipairs(MOCK.widgets) do if w.block and w.block.text and w:IsVisible() then block = w end end
+	check(block and block.block:IsShown() and block.text:GetText():find("No notes yet", 1, true), "but the empty block, with how to make one")
 	ns.app:Close()
 	ns.db.notes = saved
 	ns.Changed()
