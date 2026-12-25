@@ -76,18 +76,30 @@ Opt("color", "color", "Note colour", nil, {
 })
 
 -- Every note, sorted by name, matching the search (name or note text, any case).
+-- The window asks twice per redraw (the count and the list): the answer is kept until a note or the search changes.
+-- Each name is put in lower case once per sort, not at every comparison.
 local search = ""
+local kept, keptQuery, keptNotes
+local sortKey = {}
+local function byName(a, b) return sortKey[a] < sortKey[b] end
 function ns.Filtered(query)
 	query = (query or search):lower()
+	local notes = ns.db and ns.db.notes or {}
+	if kept and keptQuery == query and keptNotes == notes then return kept end
 	local rows = {}
-	for _, e in pairs(ns.db and ns.db.notes or {}) do
-		if query == "" or ns.Label(e):lower():find(query, 1, true) or e.text:lower():find(query, 1, true) then
+	for _, e in pairs(notes) do
+		local label = ns.Label(e):lower()
+		if query == "" or label:find(query, 1, true) or e.text:lower():find(query, 1, true) then
 			rows[#rows + 1] = e
+			sortKey[e] = label
 		end
 	end
-	table.sort(rows, function(a, b) return ns.Label(a):lower() < ns.Label(b):lower() end)
+	table.sort(rows, byName)
+	for e in pairs(sortKey) do sortKey[e] = nil end
+	kept, keptQuery, keptNotes = rows, query, notes
 	return rows
 end
+ns.listeners[#ns.listeners + 1] = function() kept = nil end
 
 -- Enter in the notes box: add/edit when the text is a player name that is not just a search hit on note text.
 function ns.EnterAdds(text)
@@ -157,12 +169,19 @@ app:Section("notes", "Notes", function(stack)
 		local all, shown = Count(), #ns.Filtered()
 		return search ~= "" and (shown .. " of " .. all .. " match") or tostring(all)
 	end)
+	-- nothing to list: say which of the two it is (no notes at all, or none with these words)
+	local function emptyText()
+		if Count() == 0 then return "No notes yet. Right-click a player > Add note, or type a name above." end
+		if ns.EnterAdds(search) then return "No note on " .. U.Escape(search) .. " yet. Enter adds one." end
+		return "No note has \"" .. U.Escape(U.Short(search, 30)) .. "\" in it."
+	end
 	list = UI.List(stack, {
 		items = function() return ns.Filtered() end,
 		rowHeight = 40,
-		empty = "No notes yet. Right-click a player > Add note, or type a name above.",
+		empty = emptyText,
+		first = 30, -- a long list fills its first rows at once and the rest in small pieces
 		title = function(e) return ns.Label(e) end,
-		detail = function(e) return ns.COLOR .. U.Escape(e.text) .. "|r  |cff8d94a3" .. ns.Date(e) .. "|r" end,
+		detail = function(e) return ns.COLOR .. U.Escape(e.text) .. "|r  |cff8d94a3" .. ns.When(e) .. "|r" end,
 		tooltip = function(e) return { ns.Label(e), U.Escape(e.text), "|cff8d94a3Set " .. ns.Date(e) .. "|r" } end,
 		onClick = function(e) ns.OpenEditor(e.name, e.realm) end,
 		buttons = {

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.5.7 (2026-12-25)
+- The picture sits behind the heading of the notes window now, so the list starts higher.
+- A search that finds nothing says so ("No note has ... in it"), and a name without a note says that Enter adds one. Before, both said "No notes yet".
+- A note from the last 30 days says how old it is ("3 days ago") in the list; older ones show the date. The tooltip on a row shows the date as before.
+- Lighter in a raid: when the group changes, a member who is still the same player is not worked out again.
+- The notes list is read once per change, not twice per redraw, and a long list fills in small pieces.
+
 ## v0.5.6 (2026-12-19)
 - Buttons keep their whole border now. At some UI scales, a side of the Edit and Delete buttons could go missing.
 

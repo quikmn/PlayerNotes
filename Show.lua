@@ -157,30 +157,41 @@ function ns.JoinLine(entries)
 	return "Noted players joined: " .. table.concat(parts, ", ")
 end
 
+-- In a raid the game says "the group changed" often, and each time all 40 are read: the lists are used again, and a
+-- member who is still the same player keeps the entry (and the key worked out for it) from the time before.
+local spare = {}
+local function byLabel(a, b) return ns.Label(a):lower() < ns.Label(b):lower() end
 function ns.ScanGroup(silent)
-	local now, joined = {}, {}
+	local now, joined = spare, nil
+	for k in pairs(now) do now[k] = nil end
 	local raid = IsInRaid()
 	local n = raid and GetNumGroupMembers() or GetNumSubgroupMembers()
 	-- who is behind each unit token, for frames whose tooltip can't say (UnitTooltipNote); names the game hides
 	-- right now keep what was read before
 	local old, roster = ns.roster or {}, {}
 	ns.roster = roster
+	local own = ns.OwnRealm() -- a key holds it for players of your realm: one worked out before the realm was known is redone
 	for i = 1, n or 0 do
 		local token = (raid and "raid" or "party") .. i
 		local name, realm = ns.UnitNameParts(token)
-		roster[token] = name and { name, realm } or old[token]
-		local key = name and ns.Key(name, realm)
+		local was = old[token]
+		local entry = was
+		if name and not (was and was[1] == name and was[2] == realm and was[4] == own) then
+			entry = { name, realm, ns.Key(name, realm) or false, own }
+		end
+		roster[token] = entry
+		local key = name and entry[3]
 		if key and not now[key] then
 			now[key] = true
 			local e = ns.db.notes[key]
-			if e and not inGroup[key] then joined[#joined + 1] = e end
+			if e and not inGroup[key] then joined = joined or {}; joined[#joined + 1] = e end
 		end
 	end
-	if seeded and not silent and ns.Opt("groupJoin") and #joined > 0 then
-		table.sort(joined, function(a, b) return ns.Label(a):lower() < ns.Label(b):lower() end)
+	if joined and seeded and not silent and ns.Opt("groupJoin") then
+		table.sort(joined, byLabel)
 		ns:Print(ns.JoinLine(joined))
 	end
-	inGroup = now
+	spare, inGroup = inGroup, now
 	seeded = true
 end
 

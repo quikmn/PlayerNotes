@@ -204,6 +204,14 @@ function ns.Date(entry)
 	return entry.date and date("%Y-%m-%d", entry.date) or "?"
 end
 
+-- For a list: "3 days ago" in the first month (the library's words), the date after that.
+function ns.When(entry)
+	local UI = LibStub and LibStub("EverlookUI-1", true)
+	local age = entry.date and (time() - entry.date)
+	if age and age >= 0 and age < 30 * 86400 and UI and UI.Ago then return UI.Ago(age) end
+	return ns.Date(entry)
+end
+
 ------------------------------------------------------------------------
 -- Slash command
 ------------------------------------------------------------------------

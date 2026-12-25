@@ -873,6 +873,80 @@ step("EverlookDB home page: note count, rows, the gold button follows your targe
 	ns.db.notes = saved
 end)
 
+step("notes list: read once until a note or the search changes; empty says why; ages in the library's words", function()
+	local saved = ns.db.notes
+	ns.db.notes = {}
+	ns.Set("Zed", nil, "tank")
+	ns.Set("Amy", nil, "healer")
+	local a = ns.Filtered("")
+	eq(#a, 2, "two notes")
+	eq(a[1].name, "Amy", "sorted by name")
+	check(ns.Filtered("") == a, "the same list while nothing changed")
+	check(ns.Filtered("heal") ~= a and #ns.Filtered("heal") == 1, "another search, another list")
+	ns.Set("Bob", nil, "dps")
+	local b = ns.Filtered("")
+	check(b ~= a and #b == 3 and b[2].name == "Bob", "a new note is in it")
+	ns.Set("Bob", nil, "healer too")
+	eq(#ns.Filtered("heal"), 2, "a changed note is found by its new text")
+	ns.Delete("Bob")
+	eq(#ns.Filtered(""), 2, "a deleted note is gone")
+	-- ages
+	local e = ns.Get("Amy")
+	e.date = time() - 3 * 86400
+	eq(ns.When(e), "3 days ago", "a young note says how old")
+	e.date = time() - 90 * 86400
+	eq(ns.When(e), ns.Date(e), "an old one says the date")
+	e.date = nil
+	eq(ns.When(e), "?", "no date")
+	-- the window's empty line
+	SlashCmdList.PLAYERNOTES("")
+	local list
+	for _, w in ipairs(MOCK.widgets) do if w.empty and w.rows and w.Refresh and w:IsVisible() then list = w end end
+	check(list, "the list")
+	local box
+	for _, w in ipairs(MOCK.widgets) do if w.GetText and w.__scripts and w.__scripts.OnTextChanged and w:IsVisible() and w.SetFocus then box = w end end
+	check(box, "the search box")
+	local function type_(t) box:SetText(t); local s = box:GetScript("OnTextChanged"); if s then s(box, true) end end
+	type_("zzzqq words")
+	check(list.empty:IsShown() and list.empty:GetText():find("No note has \"zzzqq words\" in it", 1, true), "no hit: " .. tostring(list.empty:GetText()))
+	type_("Newname")
+	check(list.empty:GetText():find("No note on Newname yet", 1, true), "a name without a note: " .. tostring(list.empty:GetText()))
+	type_("")
+	ns.db.notes = {}
+	ns.Changed()
+	check(list.empty:IsShown() and list.empty:GetText():find("No notes yet", 1, true), "no notes at all: " .. tostring(list.empty:GetText()))
+	ns.app:Close()
+	ns.db.notes = saved
+	ns.Changed()
+end)
+
+step("group: a member who is still the same player costs no new table and no new key", function()
+	local units = MOCK.units
+	local inRaid, members = IsInRaid, GetNumGroupMembers
+	IsInRaid = function() return true end
+	GetNumGroupMembers = function() return 3 end
+	MOCK.secretsOn = false
+	units.raid1, units.raid2, units.raid3 = { name = "Aone" }, { name = "Btwo" }, { name = "Cthree" }
+	ns.ScanGroup(true)
+	local r1, r2 = ns.roster.raid1, ns.roster.raid2
+	eq(r1[1], "Aone", "who is behind raid1")
+	local keys = 0
+	local key = ns.Key
+	ns.Key = function(...) keys = keys + 1; return key(...) end
+	ns.ScanGroup(true)
+	check(ns.roster.raid1 == r1 and ns.roster.raid2 == r2, "the same entries")
+	eq(keys, 0, "no key worked out again")
+	units.raid2 = { name = "Dfour" }
+	ns.ScanGroup(true)
+	check(ns.roster.raid2 ~= r2 and ns.roster.raid2[1] == "Dfour" and ns.roster.raid1 == r1, "only the changed one is new")
+	eq(keys, 1, "one key")
+	ns.Key = key
+	units.raid1, units.raid2, units.raid3 = nil, nil, nil
+	IsInRaid, GetNumGroupMembers = inRaid, members
+	MOCK.secretsOn = true
+	ns.ScanGroup(true)
+end)
+
 step("no errors reported", function()
 	check(#MOCK.errors == 0, "errors: " .. table.concat(MOCK.errors, "\n"))
 end)
