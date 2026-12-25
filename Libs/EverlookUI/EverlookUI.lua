@@ -91,16 +91,29 @@
 -- go back to it. UI.Cards(stack, opt) is a grid of things with a switch each (a name, a line or two, a click for its
 -- settings); UI.Chips(stack, opt) is a set of choices to tick, in a few lines instead of a row each.
 --
+-- One look for data (EverlookUI 42): UI.Money, UI.Count, UI.Plural, UI.Span, UI.Age, UI.Ago, UI.In and UI.Clock write
+-- numbers the same way everywhere; UI.ItemText, UI.SetItemIcon, UI.ClassText and UI.SetClassIcon name items and
+-- characters; UI.Row is a line of data with them; UI.Empty and UI.EmptyIn say what fills an empty page; UI.Progress,
+-- UI.ProgressRow and UI.Work show work in progress (what, how far, Cancel, a time limit) and run it in slices;
+-- UI.Columns puts a page in columns when it is wide; U.Cut shortens a text between words. A window with a sidebar
+-- shows spec.banner behind the header of its first page (App:HeadBanner), as its /edb page does; Theme.warn is amber.
+--
+-- Long lists (EverlookUI 43, 44): UI.List with opt.first = 30 makes and fills its first 30 rows at once and the rest a
+-- few per frame while it is on screen (list:FillAll() does it now); opt.empty may be a function; list.empty is the line.
+--
+-- U.RoundLazy (EverlookUI 45): a rounded box made when it is first shown, for highlights and selections.
+-- UI.List's icon(item) may return "class:MAGE" for the class picture (EverlookUI 46).
+--
 -- In the addons' copies the code from here on is one long string (sync.py writes it there, unchanged). The game compiles
 -- every copy it loads; this way only the copy that is used is compiled, the others are skipped (EverlookUI 37). The
 -- [copy] lines become the few lines of code that do it, so an error names the same line here and in every copy.
 -- The library's code is the plain text between the long brackets.
 local have = select(2, LibStub:GetLibrary("EverlookUI-1", true))
-if have and have >= 41 then return end -- another addon's copy is as new: this one isn't compiled
+if have and have >= 46 then return end -- another addon's copy is as new: this one isn't compiled
 local file = "@Interface/AddOns/" .. tostring((...)) .. "/Libs/EverlookUI/EverlookUI.lua"
-assert(loadstring(("\n"):rep(101) .. [==[
+assert(loadstring(("\n"):rep(114) .. [==[
 local LIB_ADDON = ... -- the folder of the addon whose copy this is (its Media\ sits next to this file)
-local MAJOR, MINOR = "EverlookUI-1", 41
+local MAJOR, MINOR = "EverlookUI-1", 46
 local UI = LibStub:NewLibrary(MAJOR, MINOR)
 if not UI then return end
 UI.version = MINOR
@@ -125,6 +138,7 @@ UI.Theme = {
 	accentFill = { 0.288, 0.508, 0.752, 1 },   -- the accent for filled areas (switches, buttons, slider fill): softer
 	danger    = { 0.937, 0.365, 0.365, 1 },
 	ok        = { 0.384, 0.812, 0.533, 1 },
+	warn      = { 0.957, 0.702, 0.251, 1 },   -- amber: careful, not yet (EverlookUI 42)
 	onAccent  = { 0.05, 0.07, 0.1, 1 },        -- text and knobs drawn on the accent colour
 
 	fontSmall = 10,
@@ -206,6 +220,28 @@ end
 function U.Escape(s) return (tostring(s):gsub("|", "||")) end
 
 function U.Trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+
+-- A text shortened to at most `maxLen` letters, ending with "...": cut after a comma or the like when one is near the
+-- end, else between two words, never inside a word (EverlookUI 42). Returns the text and whether it was cut.
+function U.Cut(s, maxLen)
+	s = tostring(s or "")
+	maxLen = maxLen or 120
+	if #s <= maxLen then return s, false end
+	local head = s:sub(1, math.max(1, maxLen - 3))
+	local at
+	for pos in head:gmatch("()[,;:%.]%s") do if pos > maxLen * 0.6 then at = pos - 1 end end
+	if not at then
+		local sp = head:match(".*()%s")
+		if sp and sp > maxLen * 0.4 then at = sp - 1 end
+	end
+	if at then
+		head = head:sub(1, at)
+	else
+		head = head:gsub("[\192-\255][\128-\191]*$", "") -- no half letter at the end
+	end
+	head = head:gsub("[%s,;:%.%-]+$", "")
+	return head .. "...", true
+end
 
 function U.Font() return STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF" end
 
@@ -323,6 +359,57 @@ function Round:Show() self:SetShown(true) end
 function Round:Hide() self:SetShown(false) end
 function Round:IsShown() return self.shown end
 UI.Round = Round
+
+-- A rounded box that is made when it is first shown (EverlookUI 45): for a highlight or a selection, which most rows
+-- never show. Seven textures each, so a list of 40 rows saves 280 objects by it. It takes what a hidden box is told
+-- (SetAllPoints, SetPoint, SetVertexColor, SetAlpha) and does it when the box is made. box.real is the box, or nil.
+local Lazy = UI.LazyRoundMethods or {}
+UI.LazyRoundMethods = Lazy
+Lazy.__index = Lazy
+function U.RoundLazy(parent, radius, layer, sublevel, corners)
+	return setmetatable({ parent = parent, radius = radius, layer = layer, sublevel = sublevel, corners = corners }, Lazy)
+end
+function Lazy:Make()
+	local x = self.real
+	if x then return x end
+	x = U.Round(self.parent, self.radius, self.layer, self.sublevel, self.corners)
+	self.real = x
+	if self.all then x:SetAllPoints(self.all) end
+	local p = self.points
+	if p then for i = 1, #p do x:SetPoint(unpack(p[i], 1, p[i].n)) end end
+	local c = self.color
+	if c then x:SetVertexColor(c[1], c[2], c[3], c[4]) end
+	if self.alpha then x:SetAlpha(self.alpha) end
+	return x
+end
+function Lazy:Show() self:Make():Show() end
+function Lazy:Hide() if self.real then self.real:Hide() end end
+function Lazy:SetShown(on) if on then self:Make():Show() elseif self.real then self.real:Hide() end end
+function Lazy:IsShown() return self.real ~= nil and self.real:IsShown() and true or false end
+function Lazy:SetAllPoints(to)
+	self.all, self.points = to or self.parent, nil
+	if self.real then self.real:ClearAllPoints(); self.real:SetAllPoints(self.all) end
+end
+function Lazy:SetPoint(...)
+	local p = self.points
+	if not p then p = {}; self.points = p end
+	p[#p + 1] = { n = select("#", ...), ... }
+	if self.real then self.real:SetPoint(...) end
+end
+function Lazy:ClearAllPoints()
+	self.all, self.points = nil, nil
+	if self.real then self.real:ClearAllPoints() end
+end
+function Lazy:SetVertexColor(r, g, b, a)
+	local c = self.color
+	if not c then c = {}; self.color = c end
+	c[1], c[2], c[3], c[4] = r, g, b, a
+	if self.real then self.real:SetVertexColor(r, g, b, a) end
+end
+function Lazy:SetAlpha(a)
+	self.alpha = a
+	if self.real then self.real:SetAlpha(a) end
+end
 
 -- The 1 px outline of a rounded box, on its own (EverlookUI 9): four ring corners (Media\Ring<r>.tga) and four 1 px
 -- sides, so a see-through fill shows what is behind it, not a border colour. Anchor and colour it like U.Round. The
@@ -1194,7 +1281,7 @@ local function ShortDesc(desc)
 	if #desc <= 120 then return desc, false end
 	local first = desc:match("^(.-[%.!?])%s")
 	if first and #first <= 160 then return first, true end
-	return desc:sub(1, 117) .. "...", true
+	return U.Cut(desc, 120), true
 end
 UI.ShortDesc = ShortDesc
 
@@ -1241,7 +1328,8 @@ function UI.Header(stack, text, sub)
 	local app = stack.app
 	local sec = app and stack.section and app.sections[stack.section]
 	stack.searchHeader = text -- search results show "Page » Heading" for the rows under it
-	local own = stack.cards and sec and #stack.entries == 0 and app.window
+	local first = #stack.entries == 0 or (#stack.entries == 1 and stack.entries[1].kind == "banner") -- (a banner above it doesn't count)
+	local own = stack.cards and sec and first and app.window
 		and (U.Trim(text):lower() == U.Trim(sec.title):lower() or (not app.window.navButtons and U.Trim(text):lower() == U.Trim(app.name):lower()))
 	if own and not app.window.navButtons then
 		-- a one-page window already shows the addon's name at the top: the heading goes, its line stays as a note
@@ -1736,6 +1824,679 @@ function UI.Chips(stack, opt)
 	end })
 	stack:Add(f, measure(stack.width), 0)
 	return f
+end
+
+------------------------------------------------------------------------
+-- One look for data (EverlookUI 42): numbers, money and ages; item and character names; a row of data; an empty
+-- page; work in progress; columns. Everything is drawn when it is called and nothing here runs while it isn't
+-- needed: no OnUpdate, and the one event (an item's name arriving) is only listened to while a row waits for it.
+------------------------------------------------------------------------
+do
+	local floor, max, min, ceil = math.floor, math.max, math.min, math.ceil
+	local function num(v)
+		if type(v) ~= "number" then return nil end
+		if issecretvalue and issecretvalue(v) then return nil end
+		return v
+	end
+	local function oops(err) local h = geterrorhandler and geterrorhandler(); if h then h(err) end end
+	local function val(x, a) if type(x) == "function" then return x(a) end return x end
+	local function group(n)
+		local s = string.format("%d", n)
+		local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+		return (out:gsub("^,", ""):gsub("^%-,", "-"))
+	end
+
+	-- UI.Count(3365) -> "3,365". UI.Plural(1, "note") -> "1 note", UI.Plural(7, "note") -> "7 notes",
+	-- UI.Plural(2, "entry", "entries") -> "2 entries". "" for something that isn't a number.
+	function UI.Count(n)
+		n = num(n)
+		if not n then return "" end
+		return group(floor(n + 0.5))
+	end
+	function UI.Plural(n, one, many)
+		n = num(n)
+		if not n then return "" end
+		n = floor(n + 0.5)
+		return group(n) .. " " .. (n == 1 and one or (many or (one .. "s")))
+	end
+
+	-- UI.Money(copper, opt): with coin pictures, rounded the same way everywhere (and as EverlookTooltip does): exact
+	-- below 1g, to the silver from 1g, to the gold from 1,000g. opt.plain = true writes "12g 34s" (for chat and
+	-- anything copied); opt.approx puts "~" in front; opt.sign puts "+" or "-".
+	local COIN = { "|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t", "|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t",
+		"|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t" }
+	local LETTER = { "g", "s", "c" }
+	function UI.Money(copper, opt)
+		copper = num(copper)
+		if not copper then return "" end
+		copper = floor(copper + 0.5)
+		local sign = ""
+		if opt and opt.sign then
+			sign = copper < 0 and "-" or "+"
+			copper = math.abs(copper)
+		elseif copper < 0 then
+			copper = 0
+		end
+		if copper >= 10000000 then
+			copper = floor(copper / 10000 + 0.5) * 10000
+		elseif copper >= 10000 then
+			copper = floor(copper / 100 + 0.5) * 100
+		end
+		local unit = (opt and opt.plain) and LETTER or COIN
+		local g, s, c = floor(copper / 10000), floor(copper / 100) % 100, copper % 100
+		local out = ""
+		if g > 0 then out = group(g) .. unit[1] end
+		if s > 0 then out = out .. (out ~= "" and " " or "") .. s .. unit[2] end
+		if c > 0 or out == "" then out = out .. (out ~= "" and " " or "") .. c .. unit[3] end
+		return ((opt and opt.approx) and "~" or "") .. sign .. out
+	end
+
+	-- How long: UI.Span(seconds) -> "40 s", "12 min", "1 h 20 min" (under 3 hours), "5 h", "2 d 5 h" (under 3 days),
+	-- "12 d". UI.Span(seconds, true) for a sentence: "under a minute", "12 min", "1 hour", "5 hours", "1 day", "12 days".
+	-- How old: UI.Age(seconds) -> "just now", "12 min old", "2 days old"; UI.Ago -> "12 min ago"; UI.In -> "in 2 days"
+	-- ("now" when it is due). UI.Clock(seconds) -> "4:05", "1:02:03" for something that counts down.
+	function UI.Span(sec, words)
+		sec = num(sec)
+		if not sec then return "" end
+		sec = max(0, floor(sec + 0.5))
+		local d, h, m = floor(sec / 86400), floor(sec % 86400 / 3600), floor(sec % 3600 / 60)
+		if words then
+			if d > 0 then return d == 1 and "1 day" or (d .. " days") end
+			if h > 0 then return h == 1 and "1 hour" or (h .. " hours") end
+			if m > 0 then return m .. " min" end
+			return "under a minute"
+		end
+		if d > 0 then return (d < 3 and h > 0) and (d .. " d " .. h .. " h") or (d .. " d") end
+		if h > 0 then return (h < 3 and m > 0) and (h .. " h " .. m .. " min") or (h .. " h") end
+		if m > 0 then return m .. " min" end
+		return sec .. " s"
+	end
+	function UI.Age(sec)
+		sec = num(sec)
+		if not sec then return "" end
+		return sec < 60 and "just now" or (UI.Span(sec, true) .. " old")
+	end
+	function UI.Ago(sec)
+		sec = num(sec)
+		if not sec then return "" end
+		return sec < 60 and "just now" or (UI.Span(sec, true) .. " ago")
+	end
+	function UI.In(sec)
+		sec = num(sec)
+		if not sec then return "" end
+		if sec <= 0 then return "now" end
+		return "in " .. (sec < 60 and (floor(sec + 0.5) .. " s") or UI.Span(sec, true))
+	end
+	function UI.Clock(sec)
+		sec = num(sec)
+		if not sec then return "" end
+		sec = max(0, floor(sec + 0.5))
+		local h, m, s = floor(sec / 3600), floor(sec % 3600 / 60), sec % 60
+		if h > 0 then return string.format("%d:%02d:%02d", h, m, s) end
+		return string.format("%d:%02d", m, s)
+	end
+
+	-- Green, amber and red only for good, careful and bad: UI.StateColor("ok" | "warn" | "bad", T) -> { r, g, b, a }
+	-- (nil for anything else); UI.Colored(text, "warn") or UI.Colored(text, { r, g, b }) -> the text in that colour.
+	local STATE = { ok = "ok", good = "ok", warn = "warn", careful = "warn", bad = "danger", danger = "danger" }
+	function UI.StateColor(state, T)
+		local key = STATE[state]
+		if not key then return nil end
+		return (T and T[key]) or UI.Theme[key]
+	end
+	function UI.Colored(text, color, T)
+		if type(color) == "string" then color = UI.StateColor(color, T) end
+		if type(color) ~= "table" then return tostring(text or "") end
+		return "|cff" .. hex(color) .. tostring(text or "") .. "|r"
+	end
+
+	-- Characters: the class colour and the class picture. class = "MAGE" (the class file name).
+	-- UI.ClassColor(class) -> r, g, b (nil for an unknown class); UI.ClassText(name, class) -> the name in that colour;
+	-- UI.SetClassIcon(tex, class) -> true when the picture is shown (the texture is hidden when there is none).
+	local CLASS_TEX = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes"
+	function UI.ClassColor(class)
+		local c = class and ((CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]))
+		if not c then return nil end
+		return c.r, c.g, c.b
+	end
+	function UI.ClassText(name, class)
+		local r, g, b = UI.ClassColor(class)
+		if not r then return tostring(name or "") end
+		return string.format("|cff%02x%02x%02x%s|r", floor(r * 255 + 0.5), floor(g * 255 + 0.5), floor(b * 255 + 0.5), tostring(name or ""))
+	end
+	function UI.SetClassIcon(tex, class)
+		local c = class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
+		if not c then tex:Hide() return false end
+		tex:SetTexture(CLASS_TEX)
+		tex:SetTexCoord(c[1], c[2], c[3], c[4])
+		tex:SetVertexColor(1, 1, 1, 1)
+		tex:Show()
+		return true
+	end
+
+	-- Items: the quality colour and the icon. item = an item ID or an item link.
+	-- UI.QualityColor(quality) -> r, g, b; UI.ItemText(item, name, quality) -> the name in its quality colour (name and
+	-- quality are used while the game doesn't know the item yet); UI.SetItemIcon(tex, item) -> true when it has one;
+	-- UI.WhenItem(item, fn): fn() once when the game has learned the item (never when it doesn't within 20 s).
+	local QUALITY = { [0] = { 0.62, 0.62, 0.62 }, { 1, 1, 1 }, { 0.12, 1, 0 }, { 0, 0.44, 0.87 }, { 0.64, 0.21, 0.93 }, { 1, 0.5, 0 },
+		{ 0.9, 0.8, 0.5 }, { 0, 0.8, 1 } }
+	local function itemInfo(item)
+		local t = type(item)
+		if t ~= "number" and t ~= "string" then return nil end
+		local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+		if not get then return nil end
+		local name, link, quality, _, _, _, _, _, _, icon = get(item)
+		return name, link, quality, icon
+	end
+	local function itemID(item)
+		if type(item) == "number" then return item end
+		return tonumber(tostring(item):match("item:(%d+)"))
+	end
+	function UI.QualityColor(q)
+		q = num(q)
+		local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+		if c and c.r then return c.r, c.g, c.b end
+		c = QUALITY[q or 1] or QUALITY[1]
+		return c[1], c[2], c[3]
+	end
+	function UI.ItemText(item, name, quality)
+		local n, _, q = itemInfo(item)
+		n, q = n or name, q or quality
+		if not n then
+			local id = itemID(item)
+			return id and ("Item " .. id) or ""
+		end
+		if not num(q) then return tostring(n) end
+		local r, g, b = UI.QualityColor(q)
+		return string.format("|cff%02x%02x%02x%s|r", floor(r * 255 + 0.5), floor(g * 255 + 0.5), floor(b * 255 + 0.5), tostring(n))
+	end
+	function UI.SetItemIcon(tex, item)
+		local icon
+		local t = type(item)
+		if t == "number" or t == "string" then
+			local instant = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+			if instant then icon = instant(item) end
+			if not icon then local _, _, _, ic = itemInfo(item); icon = ic end
+		end
+		tex:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+		tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		tex:SetVertexColor(1, 1, 1, 1)
+		tex:Show()
+		return icon ~= nil
+	end
+	local waiting, waitCount, waitFrame, waitUntil, waitTimer = {}, 0, nil, 0, false
+	local function waitEnd()
+		for k in pairs(waiting) do waiting[k] = nil end
+		waitCount = 0
+		if waitFrame then waitFrame:UnregisterEvent("GET_ITEM_INFO_RECEIVED") end
+	end
+	local function waitCheck()
+		waitTimer = false
+		if waitCount <= 0 then return end
+		local left = waitUntil - GetTime()
+		if left > 0.05 then
+			waitTimer = true
+			C_Timer.After(left, waitCheck)
+		else
+			waitEnd()
+		end
+	end
+	function UI.WhenItem(item, fn)
+		local id = itemID(item)
+		if not id or type(fn) ~= "function" then return false end
+		if not waitFrame then
+			waitFrame = CreateFrame("Frame")
+			waitFrame:SetScript("OnEvent", function(_, _, got)
+				local list = waiting[got]
+				if not list then return end
+				waiting[got] = nil
+				waitCount = waitCount - 1
+				if waitCount <= 0 then waitEnd() end
+				for i = 1, #list do
+					local ok, err = pcall(list[i])
+					if not ok then oops(err) end
+				end
+			end)
+		end
+		local list = waiting[id]
+		if not list then
+			list = {}
+			waiting[id] = list
+			waitCount = waitCount + 1
+			if waitCount == 1 then waitFrame:RegisterEvent("GET_ITEM_INFO_RECEIVED") end
+			local ask = C_Item and C_Item.RequestLoadItemDataByID
+			if ask then pcall(ask, id) end
+		end
+		list[#list + 1] = fn
+		waitUntil = GetTime() + 20
+		if not waitTimer then
+			waitTimer = true
+			C_Timer.After(20, waitCheck)
+		end
+		return true
+	end
+	function UI.ItemsWaiting() return waitCount end -- (for tests)
+
+	-- UI.Row(stack, opt): one line of data, the same in every addon: a picture, a name, a grey note after it, a value
+	-- at the right. On a card page it is a row of the card.
+	--   opt.item = an item ID or link: its icon, its name in its quality colour (opt.text and opt.quality until the
+	--              game knows it), the item's tooltip under the pointer
+	--   opt.class = "MAGE", opt.text = the name: the class picture and the name in the class colour
+	--   opt.icon = one of our icon names, a texture path or a file ID; opt.text = the name
+	--   opt.detail, opt.value: a string or a function(row), read again on Refresh
+	--   opt.state = "ok" | "warn" | "bad" (or a function): the value's colour
+	--   opt.onClick(row): the row lights up under the pointer; opt.tip = { title, body } for a tooltip of your own
+	function UI.Row(stack, opt)
+		local T = stack.T
+		local f = CreateFrame(opt.onClick and "Button" or "Frame")
+		f:SetParent(stack.parent)
+		f.eluiRow = true
+		f.opt = opt
+		local x = 0
+		local icon
+		if opt.item or opt.class or opt.icon then
+			icon = f:CreateTexture(nil, "ARTWORK")
+			icon:SetSize(18, 18)
+			icon:SetPoint("LEFT", 0, 0)
+			x = 26
+		end
+		local name = Text(f, T.font, T.text)
+		name:SetPoint("LEFT", x, 0)
+		name:SetWordWrap(false)
+		local value = Text(f, T.font, T.text)
+		value:SetPoint("RIGHT", 0, 0)
+		value:SetJustifyH("RIGHT")
+		value:SetWordWrap(false)
+		local detail = Text(f, T.fontSmall + 1, T.muted)
+		detail:SetWordWrap(false)
+		detail:SetPoint("LEFT", name, "RIGHT", 8, 0)
+		f.icon, f.name, f.value, f.detail = icon, name, value, detail
+		local function fit()
+			local w = f.rowW or stack.width
+			local vw = ceil(StringWidth(value))
+			local room = max(40, w - x - (vw > 0 and (vw + 12) or 0))
+			local nw = min(ceil(StringWidth(name)) + 1, room)
+			name:SetWidth(nw)
+			local left = room - nw - 8
+			if left >= 40 and (detail:GetText() or "") ~= "" then
+				detail:SetWidth(left)
+				detail:Show()
+			else
+				detail:Hide()
+			end
+		end
+		function f:Refresh()
+			if opt.item then
+				local item = val(opt.item, f)
+				f.item = item
+				UI.SetItemIcon(icon, item)
+				name:SetText(UI.ItemText(item, val(opt.text, f), val(opt.quality, f)))
+				if not itemInfo(item) and f.asked ~= item then
+					f.asked = item
+					UI.WhenItem(item, function() if f.item == item and f:IsVisible() then f:Refresh() end end)
+				end
+			elseif opt.class then
+				local class = val(opt.class, f)
+				UI.SetClassIcon(icon, class)
+				name:SetText(UI.ClassText(val(opt.text, f), class))
+			else
+				if icon then
+					local ic = val(opt.icon, f)
+					UI.SetIcon(icon, ic)
+					if UI.IsIconName(ic) then icon:SetVertexColor(rgba(T.muted)) else icon:SetVertexColor(1, 1, 1, 1) end
+				end
+				name:SetText(tostring(val(opt.text, f) or ""))
+			end
+			detail:SetText(tostring(val(opt.detail, f) or ""))
+			value:SetText(tostring(val(opt.value, f) or ""))
+			value:SetTextColor(rgba(UI.StateColor(val(opt.state, f), T) or T.text))
+			fit()
+		end
+		f.eluiMeasure = function(self, width) self.rowW = width; fit() return 30 end
+		if opt.onClick then
+			local hi = U.Solid(f, "BACKGROUND", 1, 1, 1, 0.05)
+			hi:SetPoint("TOPLEFT", -6, 0)
+			hi:SetPoint("BOTTOMRIGHT", 6, 0)
+			hi:Hide()
+			f.hi = hi
+			f:SetScript("OnClick", function(self) opt.onClick(self) end)
+		end
+		if opt.onClick or opt.item or opt.tip then
+			f:EnableMouse(true)
+			f:SetScript("OnEnter", function(self)
+				if self.hi then self.hi:Show() end
+				local tip = opt.tip
+				if tip and GameTooltip then
+					GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+					GameTooltip:SetText(tostring(val(tip[1] or tip.title, self) or ""), 1, 1, 1)
+					local body = val(tip[2] or tip.body, self)
+					if body then GameTooltip:AddLine(tostring(body), 0.8, 0.8, 0.8, true) end
+					GameTooltip:Show()
+				elseif self.item and GameTooltip and GameTooltip.SetHyperlink then
+					local link = type(self.item) == "string" and self.item:match("item:[%-%d:]+") or ("item:" .. tostring(self.item))
+					GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+					if pcall(GameTooltip.SetHyperlink, GameTooltip, link) then GameTooltip:Show() else GameTooltip:Hide() end
+				end
+			end)
+			f:SetScript("OnLeave", function(self)
+				if self.hi then self.hi:Hide() end
+				if GameTooltip and GameTooltip.Hide then GameTooltip:Hide() end
+			end)
+		end
+		if opt.search ~= false and type(opt.text) == "string" and opt.label then f.searchInfo = SearchInfo(opt) end
+		stack:Add(f, 30, 0)
+		f:Refresh()
+		return f
+	end
+
+	-- Nothing to show yet: one short line that says what fills the page, and a button when the player can do it now.
+	-- UI.Empty(stack, opt) is the page's next entry; UI.EmptyIn(parent, opt) sits in the middle of a frame of your own.
+	-- opt.text (a string or a function), opt.icon (one of our icon names), opt.button = { label, onClick, style, width }.
+	-- e:Refresh() reads the text again.
+	local function emptyBlock(parent, T, opt)
+		local f = CreateFrame("Frame", nil, parent)
+		local y = 0
+		if opt.icon then
+			f.icon = f:CreateTexture(nil, "ARTWORK")
+			f.icon:SetSize(22, 22)
+			f.icon:SetPoint("TOP", 0, 0)
+			if UI.SetIcon(f.icon, opt.icon) then
+				f.icon:SetVertexColor(T.muted[1], T.muted[2], T.muted[3], 0.8)
+				y = 30
+			end
+		end
+		f.text = Text(f, T.font, T.muted)
+		f.text:SetJustifyH("CENTER")
+		f.text:SetPoint("TOP", 0, -y)
+		local b = opt.button
+		if b then f.button = UI.Button(f, b.label or "", b.onClick, b.width or 160, b.style or "accent") end
+		function f:Fit(width)
+			local w = max(120, min((width or 400) - 24, 440))
+			self.text:SetWidth(w)
+			self.text:SetText(tostring(val(opt.text, self) or ""))
+			local h = y + max(12, ceil(self.text:GetStringHeight() or 14))
+			if self.button then
+				self.button:ClearAllPoints()
+				self.button:SetPoint("TOP", 0, -(h + 12))
+				h = h + 12 + 26
+			end
+			self:SetSize(w, h)
+			return h
+		end
+		return f
+	end
+	function UI.EmptyIn(parent, opt)
+		opt = type(opt) == "table" and opt or { text = opt }
+		local f = emptyBlock(parent, ThemeOf(parent), opt)
+		f:SetPoint("CENTER", parent, "CENTER", 0, opt.y or 0)
+		function f:Refresh()
+			local w = opt.width or (parent.GetWidth and parent:GetWidth()) or 0
+			self:Fit(w > 2 and w or 400)
+		end
+		f:Refresh()
+		return f
+	end
+	function UI.Empty(stack, opt)
+		opt = type(opt) == "table" and opt or { text = opt }
+		local g = CreateFrame("Frame")
+		g:SetParent(stack.parent)
+		local block = emptyBlock(g, stack.T, opt)
+		block:SetPoint("TOP", g, "TOP", 0, -14)
+		g.block, g.text, g.button = block, block.text, block.button
+		g.eluiMeasure = function(_, width) return block:Fit(width) + 28 end
+		function g:Refresh() stack:SetHeightOf(g, block:Fit(g.rowW or stack.width) + 28) end
+		return stack:Add(g, g.eluiMeasure(g, stack.width), 0)
+	end
+
+	-- Work in progress, the same everywhere: what it is doing, how far it is, a way to leave, and an end.
+	--   local p = UI.Progress(parent, { width = 320 })   -- 34 px tall, hidden until it starts
+	--   p:Start({ text = "Reading the auction house", total = 50, limit = 30, onCancel = fn, onTimeout = fn })
+	--   p:Set(done, total, text)    -- how far; every call also says "still alive"
+	--   p:Done("812 prices read")   -- green, goes away after 2 s (p:Done(text, 0) stays)
+	--   p:Fail("The auction house didn't answer.")   -- red, stays until p:Clear() or the next p:Start
+	-- limit = the seconds it may go without a p:Set before it stops with "That took too long and was stopped." (or
+	-- opts.timeoutText) and calls onTimeout: so a wait for something that never comes always ends. Default 30; 0 = none.
+	-- Cancel shows when onCancel is given. p.running says whether it is going.
+	function UI.Progress(parent, opt)
+		opt = opt or {}
+		local T = ThemeOf(parent)
+		local p = CreateFrame("Frame", nil, parent)
+		p:SetSize(opt.width or 320, 34)
+		local text = Text(p, T.font, T.text)
+		text:SetPoint("TOPLEFT", 0, -2)
+		text:SetWordWrap(false)
+		local count = Text(p, T.fontSmall + 1, T.muted)
+		count:SetWordWrap(false)
+		count:SetJustifyH("RIGHT")
+		local cancel = CreateFrame("Button", nil, p)
+		cancel:SetSize(52, 18)
+		cancel:SetPoint("TOPRIGHT", 0, 0)
+		cancel.label = Text(cancel, T.fontSmall + 1, T.muted)
+		cancel.label:SetPoint("RIGHT", 0, 0)
+		cancel.label:SetText("Cancel")
+		cancel:SetScript("OnEnter", function(self) self.label:SetTextColor(rgba(T.text)) end)
+		cancel:SetScript("OnLeave", function(self) self.label:SetTextColor(rgba(T.muted)) end)
+		local track = U.Solid(p, "BACKGROUND", rgba(T.surfaceHi))
+		track:SetHeight(4)
+		track:SetPoint("BOTTOMLEFT", 0, 6)
+		track:SetPoint("BOTTOMRIGHT", 0, 6)
+		local fill = U.Solid(p, "ARTWORK", rgba(T.accent))
+		fill:SetHeight(4)
+		fill:SetPoint("BOTTOMLEFT", 0, 6)
+		p.text, p.count, p.cancel, p.track, p.fill = text, count, cancel, track, fill
+		p.running = false
+		local function paint()
+			local w = p:GetWidth() or 0
+			if w < 2 then w = opt.width or 320 end
+			local done, total = p.done, p.total
+			local frac = p.full and 1 or ((done and total and total > 0) and max(0, min(1, done / total)) or nil)
+			if frac and frac > 0 then
+				fill:SetWidth(max(1, floor(w * frac)))
+				fill:Show()
+			else
+				fill:Hide()
+			end
+			if p.running and done and total and total > 0 then
+				count:SetText(group(floor(done)) .. " of " .. group(floor(total)))
+			else
+				count:SetText("")
+			end
+			count:ClearAllPoints()
+			if cancel:IsShown() then count:SetPoint("TOPRIGHT", cancel, "TOPLEFT", -8, -3) else count:SetPoint("TOPRIGHT", 0, -3) end
+			text:SetWidth(max(60, w - (cancel:IsShown() and 60 or 0) - ceil(StringWidth(count)) - 12))
+		end
+		p:SetScript("OnSizeChanged", paint)
+		local function stop(color, msg, full)
+			p.running, p.token, p.full = false, nil, full or nil
+			cancel:Hide()
+			text:SetTextColor(rgba(color))
+			if msg then text:SetText(msg) end
+			fill:SetVertexColor(rgba(color))
+			paint()
+		end
+		function p:Start(o)
+			o = o or {}
+			local token = {}
+			self.o, self.token, self.running, self.full = o, token, true, nil
+			self.done, self.total, self.last = o.done or 0, o.total, GetTime()
+			text:SetTextColor(rgba(T.text))
+			text:SetText(o.text or "Working")
+			fill:SetVertexColor(rgba(T.accent))
+			cancel:SetShown(o.onCancel ~= nil)
+			self:Show()
+			paint()
+			local limit = o.limit or 30
+			if limit > 0 then
+				local function check()
+					if p.token ~= token then return end
+					local left = limit - (GetTime() - p.last)
+					if left > 0.05 then C_Timer.After(left, check) return end
+					p:Fail(o.timeoutText or opt.timeoutText or "That took too long and was stopped.")
+					if o.onTimeout then
+						local ok, err = pcall(o.onTimeout, p)
+						if not ok then oops(err) end
+					end
+				end
+				C_Timer.After(limit, check)
+			end
+			return self
+		end
+		function p:Set(done, total, msg)
+			if not self.running then return end
+			self.done, self.total, self.last = done or self.done, total or self.total, GetTime()
+			if msg then text:SetText(msg) end
+			paint()
+		end
+		function p:Done(msg, hold)
+			local token = {}
+			stop(T.ok, msg or "Done", true)
+			self.token = token
+			self:Show()
+			hold = hold or 2
+			if hold > 0 then C_Timer.After(hold, function() if p.token == token then p:Clear() end end) end
+		end
+		function p:Fail(msg)
+			stop(T.danger, msg or "That didn't work.")
+			fill:Hide()
+			self:Show()
+		end
+		function p:Clear()
+			self.running, self.token, self.full = false, nil, nil
+			self:Hide()
+		end
+		cancel:SetScript("OnClick", function()
+			local o = p.o
+			p:Clear()
+			if o and o.onCancel then
+				local ok, err = pcall(o.onCancel, p)
+				if not ok then oops(err) end
+			end
+		end)
+		p:Hide()
+		return p
+	end
+	-- The same as an entry of a page: it takes no room until something starts.
+	function UI.ProgressRow(stack, opt)
+		local g = CreateFrame("Frame")
+		g:SetParent(stack.parent)
+		local p = UI.Progress(g, opt)
+		p:ClearAllPoints()
+		p:SetPoint("TOPLEFT", g, "TOPLEFT", 0, -4)
+		p.holder = g
+		g.eluiMeasure = function(self, width) p:SetWidth(width) return self.stackEntry and self.stackEntry.height or 0 end
+		p:SetWidth(stack.width)
+		p:HookScript("OnShow", function() stack:SetHeightOf(g, 44) end)
+		p:HookScript("OnHide", function() stack:SetHeightOf(g, 0) end)
+		stack:Add(g, 0, 0)
+		return p
+	end
+
+	-- Long work in slices, so no frame waits for it: opt.step(job) is called again and again, a few ms per frame
+	-- (opt.budget, default 4), until it returns true. It may return false, done, total to show how far it is.
+	--   local job = UI.Work({ step = fn, text = "Sorting 29,000 auctions", progress = p, limit = 60,
+	--       onDone = fn, onFail = function(why, err) end })   -- why: "cancelled", "timeout" or "error"
+	-- opt.progress is a UI.Progress (optional): it shows the text, how far, Cancel and the end. limit = the seconds
+	-- the whole job may take (default 60). job:Cancel() stops it; job.running says whether it is going.
+	function UI.Work(opt)
+		local job = { running = true }
+		local p = opt.progress
+		local budget, limit = opt.budget or 4, opt.limit or 60
+		local started = GetTime()
+		local clock = debugprofilestop
+		local function finish(why, err)
+			if not job.running then return end
+			job.running = false
+			if why == nil then
+				if p then p:Done(val(opt.doneText, job)) end
+				if opt.onDone then
+					local ok, e = pcall(opt.onDone, job)
+					if not ok then oops(e) end
+				end
+				return
+			end
+			job.failed = why
+			if p then
+				if why == "cancelled" then p:Clear()
+				else p:Fail(why == "timeout" and (opt.timeoutText or "That took too long and was stopped.") or (opt.errorText or "That didn't work.")) end
+			end
+			if opt.onFail then
+				local ok, e = pcall(opt.onFail, why, err)
+				if not ok then oops(e) end
+			end
+		end
+		function job:Cancel() finish("cancelled") end
+		local function tick()
+			if not job.running then return end
+			if GetTime() - started > limit then finish("timeout") return end
+			local t0, n = clock and clock() or 0, 0
+			repeat
+				local ok, fin, done, total = pcall(opt.step, job)
+				if not ok then oops(fin); finish("error", fin) return end
+				if done then job.done, job.total = done, total end
+				if fin == true then finish() return end
+				n = n + 1
+			until n >= (opt.maxSteps or 5000) or (clock and (clock() - t0) >= budget) or (not clock and n >= 50)
+			if p and job.done then p:Set(job.done, job.total) end
+			C_Timer.After(0, tick)
+		end
+		if p then p:Start({ text = opt.text, total = opt.total, limit = 0, onCancel = opt.cancel ~= false and function() finish("cancelled") end or nil }) end
+		C_Timer.After(0, tick)
+		return job
+	end
+
+	-- Columns when the page is wide: local cols = UI.Columns(stack, { count = 2, min = 280 }); then build into
+	-- cols.stacks[1], cols.stacks[2] like into any page (headings, rows, settings: the search finds them too). When a
+	-- column would be narrower than opt.min, they go one under the other instead.
+	function UI.Columns(stack, opt)
+		opt = opt or {}
+		local n, MIN, GAP = max(1, opt.count or 2), opt.min or 280, opt.gap or CARD_GAP
+		local f = CreateFrame("Frame")
+		f:SetParent(stack.parent)
+		f.eluiKind = "banner" -- as wide as the page, outside its cards
+		f.stacks = {}
+		local laying, lastW = false, stack.outer
+		local function layout(width)
+			lastW = width
+			local side = n > 1 and (width - (n - 1) * GAP) / n >= MIN
+			local w = side and floor((width - (n - 1) * GAP) / n) or width
+			local x, y, h = 0, 0, 0
+			laying = true
+			for _, st in ipairs(f.stacks) do
+				st.parent:ClearAllPoints()
+				st.parent:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)
+				st.parent:SetWidth(w)
+				st:SetWidth(w)
+				local sh = st:Bottom()
+				if side then
+					x, h = x + w + GAP, max(h, sh)
+				elseif sh > 0 then
+					y = y + sh + CARD_GAP
+					h = y - CARD_GAP
+				end
+			end
+			laying = false
+			f.side = side
+			return max(1, h)
+		end
+		for i = 1, n do
+			local holder = CreateFrame("Frame", nil, f)
+			holder:SetSize(100, 1)
+			local st = UI.Stack(holder, 100, stack.T, { cards = stack.cards })
+			st.app, st.section, st.columnOf = stack.app, stack.section, stack
+			st.Finish = function(self)
+				Stack.Finish(self)
+				if not laying and f.stackEntry then stack:SetHeightOf(f, layout(lastW)) end
+			end
+			f.stacks[i] = st
+		end
+		f.eluiMeasure = function(_, width) return layout(width) end
+		function f:Refresh()
+			for _, st in ipairs(self.stacks) do
+				for _, w in ipairs(st.widgets) do w:Refresh() end
+			end
+		end
+		return stack:Add(f, layout(stack.outer), 0)
+	end
 end
 
 ------------------------------------------------------------------------
@@ -2292,9 +3053,11 @@ function UI.List(stack, opt)
 	f.rows = {}
 	local rowH = opt.rowHeight or 30
 	local twoLine = rowH >= 40
+	-- opt.empty may be a function (EverlookUI 43): read at every Refresh, so the line can say why the list is empty now
 	local empty = Text(f, T.font, T.muted)
 	empty:SetPoint("TOPLEFT", 4, -4)
-	empty:SetText(opt.empty or "Nothing here yet.")
+	empty:SetText(type(opt.empty) == "string" and opt.empty or "Nothing here yet.")
+	f.empty = empty
 
 	-- Packs the shown buttons against the right edge; the title and detail run up to the leftmost one, so a hidden
 	-- button leaves no gap (EverlookUI 15). Only re-anchors when the shown set changed.
@@ -2407,11 +3170,72 @@ function UI.List(stack, opt)
 		return r
 	end
 
+	-- A long list (EverlookUI 43; since 44 only with opt.first, as an addon may count on every row being there after a
+	-- Refresh): with opt.first = 30 the first 30 rows are made and filled at once, the rest a few per frame while the
+	-- list is on screen, so a list of 200 rows costs the frame it arrives in what 30 cost. A row that waits already
+	-- has its item (a click on it does the right thing); f:FillAll() does the rest now (f.pending: the first row
+	-- still waiting, nil when none is).
+	local FIRST = opt.first or math.huge
+	local fillRow
+	local function fillSome(self)
+		local items, n = f.items, f.count
+		local at = f.pending
+		if not at or not items then self:SetScript("OnUpdate", nil) return end
+		local clock = debugprofilestop
+		local t0, did = clock and clock() or 0, 0
+		while at <= n and did < 12 and not (clock and did > 0 and clock() - t0 > 2) do
+			fillRow(at, items[at])
+			at, did = at + 1, did + 1
+		end
+		if at > n then
+			f.pending = nil
+			self:SetScript("OnUpdate", nil)
+		else
+			f.pending = at
+		end
+	end
+	function f:FillAll()
+		local at = self.pending
+		if not at then return end
+		self.pending = nil
+		self:SetScript("OnUpdate", nil)
+		for i = at, self.count do fillRow(i, self.items[i]) end
+	end
 	function f:Refresh()
 		local items = opt.items() or {}
 		local n = math.min(#items, opt.max or 500)
-		for i = 1, n do
-			local item = items[i]
+		f.items, f.count = items, n
+		local now = math.min(n, FIRST)
+		for i = 1, now do fillRow(i, items[i]) end
+		for i = now + 1, n do -- the rows that wait: their item is the new one already
+			local r = f.rows[i]
+			if r then r.item = items[i] end
+		end
+		if now < n then
+			f.pending = now + 1
+			f:SetScript("OnUpdate", fillSome)
+		elseif f.pending then
+			f.pending = nil
+			f:SetScript("OnUpdate", nil)
+		end
+		for i = n + 1, #f.rows do f.rows[i].item = nil; f.rows[i]:Hide() end
+		if type(opt.empty) == "function" then empty:SetText(opt.empty() or "Nothing here yet.") end
+		empty:SetShown(n == 0)
+		local h = n == 0 and 24 or n * (rowH + 2)
+		if #items > n then
+			f.more = f.more or Text(f, T.fontSmall + 1, T.muted)
+			f.more:ClearAllPoints()
+			f.more:SetPoint("TOPLEFT", 4, -h - 4)
+			f.more:SetText(("%d more not shown."):format(#items - n))
+			f.more:Show()
+			h = h + 20
+		elseif f.more then
+			f.more:Hide()
+		end
+		stack:SetHeightOf(f, h)
+	end
+	fillRow = function(i, item)
+		do
 			local r = f.rows[i] or newRow(i)
 			r.item = item
 			r.title:SetText(opt.title(item) or "")
@@ -2427,8 +3251,12 @@ function UI.List(stack, opt)
 			if r.icon then
 				local icon = opt.icon(item)
 				r.icon:SetShown(icon ~= nil)
-				-- a line icon name ("user", "hammer") in the accent colour (EverlookUI 10), else a texture
-				if icon and UI.IsIconName(icon) then
+				-- a line icon name ("user", "hammer") in the accent colour (EverlookUI 10), "class:MAGE" for the class
+				-- picture (EverlookUI 46), else a texture
+				local class = type(icon) == "string" and icon:match("^class:(.+)$")
+				if class then
+					if not (UI.SetClassIcon and UI.SetClassIcon(r.icon, class)) then r.icon:Hide() end
+				elseif icon and UI.IsIconName(icon) then
 					UI.SetIcon(r.icon, icon)
 					r.icon:SetVertexColor(rgba(T.accent))
 				elseif icon then
@@ -2447,20 +3275,6 @@ function UI.List(stack, opt)
 			layoutRow(r)
 			r:Show()
 		end
-		for i = n + 1, #f.rows do f.rows[i].item = nil; f.rows[i]:Hide() end
-		empty:SetShown(n == 0)
-		local h = n == 0 and 24 or n * (rowH + 2)
-		if #items > n then
-			f.more = f.more or Text(f, T.fontSmall + 1, T.muted)
-			f.more:ClearAllPoints()
-			f.more:SetPoint("TOPLEFT", 4, -h - 4)
-			f.more:SetText(("%d more not shown."):format(#items - n))
-			f.more:Show()
-			h = h + 20
-		elseif f.more then
-			f.more:Hide()
-		end
-		stack:SetHeightOf(f, h)
 	end
 	stack:Add(f, 24)
 	f:Refresh()
@@ -3875,7 +4689,8 @@ function App:BuildSection(id)
 	s.stack.app, s.stack.section = self, id
 	self.searchBySection[id] = {}
 	-- the app's banner tops its first page in its own window (in the /edb home, the home's page shows it instead)
-	if self.spec.banner and id == self:NavOrder()[1] then s.stack:Banner(self.spec.banner) end
+	-- (EverlookUI 42: a window with a sidebar shows it behind the page's header instead, see App:HeadBanner)
+	if self.spec.banner and id == self:NavOrder()[1] and not f.pageTitle then s.stack:Banner(self.spec.banner) end
 	s.build(s.stack, self, s)
 	s.scroll.UpdateBar()
 	s.searchFailed = nil
@@ -3986,6 +4801,7 @@ function App:Search(text)
 	self:PaintNav()
 	if f.pageTitle then
 		for _, d in pairs(self.previews or {}) do if d.frame then d.frame:Hide() end end
+		self:HeadBanner(nil)
 		f.pageTitle:SetText("Search results")
 		f.pageDesc:SetText(#results == 0 and "Nothing found." or (#results == 1 and "1 setting matches." or (#results .. " settings match.")))
 		f.pageDesc:Show()
@@ -4894,12 +5710,57 @@ function App:RefreshPreview()
 end
 
 -- The page title, description and preview for the page shown; the page area starts under them.
+-- The app's picture behind the header of its first page (EverlookUI 42), as on its /edb page: the title and the
+-- page's line are drawn over its left side. Before, the picture was the page's first entry, under the title, and
+-- took 122 px of the page. Returns the room it takes (0 when the page has none).
+local HEAD_BANNER_H = 104
+local HEAD_LIGHT = { 0.82, 0.84, 0.88, 1 }
+function App:HeadBanner(path)
+	local f, T = self.window, self.T
+	if not f or not f.pageTitle or not f.sidebar then return 0 end
+	local b = f.headBanner
+	if not b then
+		if not path then return 0 end
+		local holder = CreateFrame("Frame", nil, f)
+		holder:SetPoint("TOPLEFT", f.sidebar, "TOPRIGHT", 0, 0)
+		holder:SetSize(math.max(1, f.contentWidth + 35), HEAD_BANNER_H)
+		b = UI.BannerBackdrop(holder, HEAD_BANNER_H, T)
+		b.holder = holder
+		-- the title and the line are the window's own: they go one level up, over the picture
+		local over = CreateFrame("Frame", nil, f)
+		over:SetAllPoints(holder)
+		over:SetFrameLevel((holder:GetFrameLevel() or 1) + 1)
+		f.pageTitle:SetParent(over)
+		f.pageDesc:SetParent(over)
+		f.pageTitle:ClearAllPoints()
+		f.pageTitle:SetPoint("TOPLEFT", f, "TOPLEFT", f.contentLeft, -(20 + (f.headerOffset or 0)))
+		b.over = over
+		f.headBanner = b
+	end
+	local width = math.max(1, f.contentWidth + 35) -- from the sidebar to the window's right edge
+	if b.path ~= path or (path and b.width ~= width) then
+		b.width = width
+		b.holder:SetWidth(width)
+		b:Set(path)
+		b.rscrim:Hide() -- (the shade for links at the top right: this header has none)
+		local on = path ~= nil
+		for _, fs in ipairs({ f.pageTitle, f.pageDesc }) do
+			if on then fs:SetShadowColor(0, 0, 0, 1); fs:SetShadowOffset(1, -1) else fs:SetShadowOffset(0, 0) end
+		end
+		f.pageDesc:SetTextColor(rgba(on and HEAD_LIGHT or T.muted))
+	end
+	b.holder:SetShown(path ~= nil)
+	return path and b.height or 0
+end
+
 function App:UpdatePageHeader()
 	local f, T = self.window, self.T
 	if not f or not f.pageTitle then return end
 	local s = self.current and self.sections[self.current]
 	for _, d in pairs(self.previews or {}) do if d.frame then d.frame:Hide() end end
-	if s and s.panel and not self.searching then return end
+	if s and s.panel and not self.searching then self:HeadBanner(nil) return end
+	local bannerH = self:HeadBanner(self.spec.banner and s and not s.panel and not self.searching and s.id == self:NavOrder()[1]
+		and self.spec.banner or nil)
 	local def = s and self:PreviewFor(s.id)
 	local pw, ph = 0, 0
 	if def then
@@ -4921,6 +5782,7 @@ function App:UpdatePageHeader()
 		self:RefreshPreview()
 	end
 	local textW = f.contentWidth - (def and (pw + 12) or 32)
+	if bannerH > 0 then textW = math.min(textW, math.floor(f.contentWidth * 0.62)) end -- on the picture's dark side
 	f.pageTitle:SetWidth(math.max(120, textW))
 	f.pageDesc:SetWidth(math.max(120, textW))
 	f.pageTitle:SetText(s and s.title or "")
@@ -4930,7 +5792,8 @@ function App:UpdatePageHeader()
 	local textH = off + 20 + 22 + ((s and s.desc and s.desc ~= "") and (6 + math.ceil(f.pageDesc:GetStringHeight() or 12)) or 0) + 14
 	-- a page without a description takes only the room its title needs (EverlookUI 23)
 	local hasDesc = s and s.desc and s.desc ~= ""
-	local top = math.max(hasDesc and (HEADER_H + off) or 0, textH, ph > 0 and (off + 20 + ph + 12) or 0)
+	local top = math.max(hasDesc and (HEADER_H + off) or 0, textH, ph > 0 and (off + 20 + ph + 12) or 0,
+		bannerH > 0 and (off + 10 + bannerH + 12) or 0)
 	if top ~= f.headerTop then
 		f.headerTop = top
 		f.content:ClearAllPoints()
