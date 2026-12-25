@@ -115,11 +115,11 @@
 -- [copy] lines become the few lines of code that do it, so an error names the same line here and in every copy.
 -- The library's code is the plain text between the long brackets.
 local have = select(2, LibStub:GetLibrary("EverlookUI-1", true))
-if have and have >= 51 then return end -- another addon's copy is as new: this one isn't compiled
+if have and have >= 52 then return end -- another addon's copy is as new: this one isn't compiled
 local file = "@Interface/AddOns/" .. tostring((...)) .. "/Libs/EverlookUI/EverlookUI.lua"
 assert(loadstring(("\n"):rep(120) .. [==[
 local LIB_ADDON = ... -- the folder of the addon whose copy this is (its Media\ sits next to this file)
-local MAJOR, MINOR = "EverlookUI-1", 51
+local MAJOR, MINOR = "EverlookUI-1", 52
 local UI = LibStub:NewLibrary(MAJOR, MINOR)
 if not UI then return end
 UI.version = MINOR
@@ -1186,26 +1186,37 @@ function UI.BannerBackdrop(parent, maxH, T)
 	-- a lighter one from the right edge, under the header's links (Settings, Unlock to move)
 	local rscrim = parent:CreateTexture(nil, "BACKGROUND", nil, 2)
 	rscrim:SetTexture(U.WHITE or "Interface\Buttons\WHITE8X8")
+	-- as high as the picture (EverlookUI 52): at 40 high it ended in an edge across the middle of the picture
 	rscrim:SetPoint("TOPRIGHT", tex, "TOPRIGHT", 0, 0)
-	rscrim:SetHeight(40)
+	rscrim:SetPoint("BOTTOMRIGHT", tex, "BOTTOMRIGHT", 0, 0)
 	if rscrim.SetGradient and CreateColor then
-		pcall(rscrim.SetGradient, rscrim, "HORIZONTAL", CreateColor(bg[1], bg[2], bg[3], 0), CreateColor(bg[1], bg[2], bg[3], 0.8))
+		pcall(rscrim.SetGradient, rscrim, "HORIZONTAL", CreateColor(bg[1], bg[2], bg[3], 0), CreateColor(bg[1], bg[2], bg[3], 0.72))
 	elseif rscrim.SetGradientAlpha then
-		pcall(rscrim.SetGradientAlpha, rscrim, "HORIZONTAL", bg[1], bg[2], bg[3], 0, bg[1], bg[2], bg[3], 0.8)
+		pcall(rscrim.SetGradientAlpha, rscrim, "HORIZONTAL", bg[1], bg[2], bg[3], 0, bg[1], bg[2], bg[3], 0.72)
 	else
-		rscrim:SetVertexColor(bg[1], bg[2], bg[3], 0.5)
+		rscrim:SetVertexColor(bg[1], bg[2], bg[3], 0.4)
 	end
 	rscrim:Hide()
 	b.tex, b.scrim, b.rscrim = tex, scrim, rscrim
-	local function size()
+	-- The parent's width when it has one; before the game has placed it, the width asked for last, else 600.
+	local function size(_, given)
 		if not b.path then return end
-		local w = parent:GetWidth() or 0
-		if w < 2 then w = 600 end
+		local w = type(given) == "number" and given or parent:GetWidth() or 0
+		if w < 2 then w = b.w or 600 end
+		w = math.floor(w + 0.5)
+		if w == b.w and b.sized == b.path then return end
+		b.w, b.sized = w, b.path
 		b.height = UI.SetBanner(tex, b.path, w, b.maxH)
 		scrim:SetWidth(math.floor(w * 0.66))
-		rscrim:SetWidth(math.floor(w * 0.45))
+		rscrim:SetWidth(math.floor(w * 0.36))
 	end
 	parent:HookScript("OnSizeChanged", size)
+	-- b:Fit(width): size it again for this width (or the parent's own, when none is given). A page calls it each time
+	-- it is laid out, so the picture is right also when no OnSizeChanged came (EverlookUI 52). Returns the height.
+	function b:Fit(width)
+		if self.path then size(nil, width) end
+		return self.height
+	end
 	function b:Set(path)
 		self.path = path
 		if path then size(); tex:Show(); scrim:Show(); rscrim:Show()
@@ -2001,7 +2012,10 @@ do
 	-- Characters: the class colour and the class picture. class = "MAGE" (the class file name).
 	-- UI.ClassColor(class) -> r, g, b (nil for an unknown class); UI.ClassText(name, class) -> the name in that colour;
 	-- UI.SetClassIcon(tex, class) -> true when the picture is shown (the texture is hidden when there is none).
-	local CLASS_TEX = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes"
+	-- the class pictures: game icons by file ID, all in this client (EverlookUI 52; before, a sheet that isn't proven)
+	local CLASS_ICON = { DRUID = 625999, HUNTER = 626000, MAGE = 626001, PALADIN = 626003, PRIEST = 626004, ROGUE = 626005,
+		SHAMAN = 626006, WARLOCK = 626007, WARRIOR = 626008 }
+	UI.CLASS_ICON = CLASS_ICON
 	function UI.ClassColor(class)
 		local c = class and ((CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]))
 		if not c then return nil end
@@ -2013,10 +2027,10 @@ do
 		return string.format("|cff%02x%02x%02x%s|r", floor(r * 255 + 0.5), floor(g * 255 + 0.5), floor(b * 255 + 0.5), tostring(name or ""))
 	end
 	function UI.SetClassIcon(tex, class)
-		local c = class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
-		if not c then tex:Hide() return false end
-		tex:SetTexture(CLASS_TEX)
-		tex:SetTexCoord(c[1], c[2], c[3], c[4])
+		local id = class and CLASS_ICON[class]
+		if not id then tex:Hide() return false end
+		tex:SetTexture(id)
+		tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 		tex:SetVertexColor(1, 1, 1, 1)
 		tex:Show()
 		return true
@@ -8309,6 +8323,7 @@ function UI.HomeView(parent, opts)
 	v.bannerH = 0
 	function v:SetBanner(path)
 		self.bannerH = backdrop:Set(path)
+		self.backdrop = backdrop
 		wash:SetShown(not path)
 		self.onBanner = path and true or nil
 		self:BannerText()
@@ -8616,6 +8631,7 @@ function UI.HomeView(parent, opts)
 	-- lays out the header, the tabs and either what's drawn or the list of rows with the gold button
 	local function layout(rowList, primaryDef, linkDefs, statusText, tabDefs)
 		-- over a banner the status line keeps to the banner's darker left side
+		if v.bannerH > 0 and v.backdrop then v.bannerH = v.backdrop:Fit() end -- as wide as the page is now
 		status:ClearAllPoints()
 		status:SetPoint("TOPLEFT", 38, -36)
 		if v.bannerH > 0 then
