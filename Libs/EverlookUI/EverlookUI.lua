@@ -67,7 +67,7 @@
 -- Always a way back (EverlookUI 28): Escape on a window that took another's place goes back to that one (as its back
 -- link does; UI.EscapeWindow), a dropdown list closes on Escape wherever it was opened and with its owner, a "Click
 -- again" button lets go on Escape (UI.DisarmConfirm), and a page drawn inside the /edb home has an "Overview" link
--- back to the addon's list (view:ShowList()).
+-- back to the addon's list (view:ShowList(); since EverlookUI 39 only on a page without tabs).
 --
 -- More ways back (EverlookUI 29): a page's own Escape steps run before its window (or the /edb home it's drawn in)
 -- closes: app:Section(..., { escape = fn(frame, app, section) -> true when it used the key }), spec.onEscape(app),
@@ -78,8 +78,29 @@
 -- Moving is our own (EverlookUI 30): UI.Movable(frame, opts) and UI.Sizable(frame, grip, opts) replace the game's
 -- StartMoving/StartSizing in every window of ours (see "Moving and resizing windows"): the window follows the mouse,
 -- is held by its top left corner and nothing else places it while it moves. "/x debug moves" prints the move log.
+--
+-- The home shows data at once (EverlookUI 39): an addon's page opens on the tab you used last, else on its first one,
+-- instead of on a list that repeats the tabs. A tab that does something instead of showing something says action = true
+-- (it is a link then) or page = false. Installed EverlookDB addons that aren't in UI.Family are listed too.
+--
+-- A page drawn in the home is on screen (EverlookUI 40): app:IsShown() says so (it said no, so a page there didn't follow
+-- your clicks until something else drew it). app:InHome() tells the two apart; app:Close() there closes the home.
+--
+-- Pages under a page (EverlookUI 41): app:Section(id, title, build, { parent = "look" }) is a page you reach from
+-- another one: not in the sidebar, its parent stays lit there (and its tab in the home), Escape and UI.BackLink(stack)
+-- go back to it. UI.Cards(stack, opt) is a grid of things with a switch each (a name, a line or two, a click for its
+-- settings); UI.Chips(stack, opt) is a set of choices to tick, in a few lines instead of a row each.
+--
+-- In the addons' copies the code from here on is one long string (sync.py writes it there, unchanged). The game compiles
+-- every copy it loads; this way only the copy that is used is compiled, the others are skipped (EverlookUI 37). The
+-- [copy] lines become the few lines of code that do it, so an error names the same line here and in every copy.
+-- The library's code is the plain text between the long brackets.
+local have = select(2, LibStub:GetLibrary("EverlookUI-1", true))
+if have and have >= 41 then return end -- another addon's copy is as new: this one isn't compiled
+local file = "@Interface/AddOns/" .. tostring((...)) .. "/Libs/EverlookUI/EverlookUI.lua"
+assert(loadstring(("\n"):rep(101) .. [==[
 local LIB_ADDON = ... -- the folder of the addon whose copy this is (its Media\ sits next to this file)
-local MAJOR, MINOR = "EverlookUI-1", 34
+local MAJOR, MINOR = "EverlookUI-1", 41
 local UI = LibStub:NewLibrary(MAJOR, MINOR)
 if not UI then return end
 UI.version = MINOR
@@ -1477,6 +1498,245 @@ local function Switch(parent, T)
 	end
 	return track
 end
+UI.Switch = Switch
+
+------------------------------------------------------------------------
+-- Cards, chips and the way back (EverlookUI 41)
+------------------------------------------------------------------------
+local function StringWidth(fs)
+	return (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()) or fs:GetStringWidth() or 0
+end
+-- "< Look": the first thing on a page that belongs to another one (opts.parent).
+function UI.BackLink(stack)
+	local app, T = stack.app, stack.T
+	local s = app and app.sections[stack.section]
+	local up = s and s.parent and app.sections[s.parent]
+	if not up then return nil end
+	local f = CreateFrame("Frame")
+	f.eluiKind = "heading" -- above the first card
+	local b = CreateFrame("Button", nil, f)
+	b:SetPoint("LEFT", 0, 0)
+	b.icon = b:CreateTexture(nil, "ARTWORK")
+	b.icon:SetSize(14, 14)
+	b.icon:SetPoint("LEFT", 0, 0)
+	UI.SetIcon(b.icon, "chevron-left")
+	b.text = Text(b, T.font, T.muted)
+	b.text:SetPoint("LEFT", 18, 0)
+	b.text:SetText(up.title)
+	b:SetSize(math.ceil(StringWidth(b.text)) + 26, 22)
+	local function tint(c) b.text:SetTextColor(rgba(c)); b.icon:SetVertexColor(rgba(c)) end
+	tint(T.muted)
+	b:SetScript("OnEnter", function() tint(T.text) end)
+	b:SetScript("OnLeave", function() tint(T.muted) end)
+	b:SetScript("OnClick", function() app:ShowSection(s.parent) end)
+	f.button = b
+	return stack:Add(f, 22, 0)
+end
+
+-- A grid of cards, as many side by side as fit. opt.items = array or fn; opt.title(item), opt.detail(item) (two lines);
+-- opt.toggle = { get(item), set(item, on) }; opt.onClick(item): the card's own page; opt.more(item): false when it has
+-- none (then a click flips the switch). opt.minWidth (236), opt.height (66).
+function UI.Cards(stack, opt)
+	local T = stack.T
+	local GAP, H, MIN = 8, opt.height or 66, opt.minWidth or 236
+	local f = CreateFrame("Frame")
+	f:SetParent(stack.parent)
+	f.eluiKind = "banner" -- as wide as the page, outside its cards
+	f.cells = {}
+	local function items() return (type(opt.items) == "function" and opt.items() or opt.items) or {} end
+	local function flip(c)
+		local item = c.item
+		if item == nil or not opt.toggle then return end
+		local before = opt.toggle.get(item)
+		opt.toggle.set(item, not before)
+		Changed(stack, { label = opt.title(item), get = function() return opt.toggle.get(item) end,
+			set = function(v) opt.toggle.set(item, v) end }, before, item)
+		stack:RefreshAll()
+	end
+	local function newCell(i)
+		local c = CreateFrame("Button", nil, f)
+		c.bg = U.Round(c, T.radius, "BACKGROUND")
+		c.bg:SetAllPoints(c)
+		c.bg:SetVertexColor(rgba(T.card))
+		c.title = Text(c, T.font + 1, T.text)
+		c.title:SetWordWrap(false)
+		c.title:SetPoint("TOPLEFT", 12, -10)
+		c.detail = Text(c, T.fontSmall + 1, T.muted)
+		c.detail:SetPoint("TOPLEFT", 12, -29)
+		c.detail:SetPoint("RIGHT", -12, 0)
+		if c.detail.SetMaxLines then c.detail:SetMaxLines(2) end
+		c.gear = c:CreateTexture(nil, "ARTWORK")
+		c.gear:SetSize(14, 14)
+		c.gear:SetPoint("TOPRIGHT", opt.toggle and -56 or -12, -10)
+		UI.SetIcon(c.gear, "gear")
+		c.gear:SetVertexColor(rgba(T.muted))
+		c.title:SetPoint("RIGHT", opt.toggle and -76 or -30, 0)
+		if opt.toggle then
+			c.switch = CreateFrame("Button", nil, c) -- a bigger target than the switch itself
+			c.switch:SetSize(52, 32)
+			c.switch:SetPoint("TOPRIGHT", 0, -1)
+			c.pill = Switch(c.switch, T)
+			c.pill:SetPoint("TOPRIGHT", -10, -7)
+			c.switch:SetScript("OnClick", function() flip(c) end)
+		end
+		c:SetScript("OnEnter", function(self)
+			self.bg:SetVertexColor(rgba(T.surfaceHi))
+			self.gear:SetVertexColor(rgba(T.text))
+			if self.item ~= nil and self.detail.IsTruncated and self.detail:IsTruncated() then
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:AddLine(opt.title(self.item), 1, 1, 1)
+				GameTooltip:AddLine(opt.detail(self.item), nil, nil, nil, true)
+				GameTooltip:Show()
+			end
+		end)
+		c:SetScript("OnLeave", function(self)
+			self.bg:SetVertexColor(rgba(T.card))
+			self.gear:SetVertexColor(rgba(T.muted))
+			GameTooltip:Hide()
+		end)
+		c:SetScript("OnClick", function(self)
+			if self.item == nil then return end
+			if opt.onClick and self.has then opt.onClick(self.item) else flip(self) end
+		end)
+		f.cells[i] = c
+		return c
+	end
+	local function layout(width)
+		local list = items()
+		local cols = math.max(1, math.floor((width + GAP) / (MIN + GAP)))
+		local w = math.floor((width - (cols - 1) * GAP) / cols)
+		for i, c in ipairs(f.cells) do
+			c:ClearAllPoints()
+			c:SetPoint("TOPLEFT", ((i - 1) % cols) * (w + GAP), -math.floor((i - 1) / cols) * (H + GAP))
+			c:SetSize(w, H)
+		end
+		return math.max(1, math.ceil(#list / cols) * (H + GAP) - GAP)
+	end
+	f.eluiMeasure = function(_, width) return layout(width) end
+	function f:Refresh()
+		local list = items()
+		for i, item in ipairs(list) do
+			local c = f.cells[i] or newCell(i)
+			c.item = item
+			c.has = not opt.more or opt.more(item) and true or false
+			c.title:SetText(opt.title(item) or "")
+			c.detail:SetText(opt.detail and opt.detail(item) or "")
+			local on = not opt.toggle or opt.toggle.get(item) and true or false
+			c.title:SetTextColor(rgba(on and T.text or T.muted))
+			c.gear:SetShown(opt.onClick ~= nil and c.has)
+			if c.pill then c.pill:SetOn(on) end
+			c:Show()
+		end
+		for i = #list + 1, #f.cells do f.cells[i].item = nil; f.cells[i]:Hide() end
+		if f.count ~= #list then
+			f.count = #list
+			local h = layout(stack.outer)
+			if f.stackEntry then stack:SetHeightOf(f, h) end
+		end
+	end
+	f:SetHeight(1)
+	f:Refresh()
+	stack:Add(f, layout(stack.outer), 0)
+	return f
+end
+
+-- Choices to tick. opt.items = { { value, text } } or fn; opt.get(value), opt.set(value, on); opt.label, desc, disabled.
+function UI.Chips(stack, opt)
+	local T = stack.T
+	local f = CreateFrame("Frame")
+	f:SetParent(stack.parent)
+	f.chips = {}
+	local label = Text(f, T.font, T.text)
+	label:SetPoint("TOPLEFT", 0, -ROW_PAD)
+	label:SetText(opt.label or "")
+	local desc, cut = ShortDesc(opt.desc)
+	local sub
+	if desc then
+		sub = Text(f, T.fontSmall + 1, T.muted)
+		sub:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -3)
+		sub:SetText(desc)
+	end
+	f.eluiRow = true
+	local function items() return (type(opt.items) == "function" and opt.items() or opt.items) or {} end
+	local function enabled() return not (opt.disabled and opt.disabled()) end
+	local function paint(c)
+		local on = c.on
+		c.bg:SetVertexColor(rgba(on and T.accentDim or c.over and T.surfaceHi or T.surface))
+		c.text:SetTextColor(rgba(on and T.accent or c.over and T.text or T.muted))
+	end
+	local function newChip(i)
+		local c = CreateFrame("Button", nil, f)
+		c:SetHeight(24)
+		c.bg = U.Round(c, 8, "BACKGROUND")
+		c.bg:SetAllPoints(c)
+		c.text = Text(c, T.fontSmall + 1, T.muted)
+		c.text:SetPoint("CENTER", 0, 0)
+		c.text:SetWordWrap(false)
+		c:SetScript("OnEnter", function(self) self.over = true; paint(self) end)
+		c:SetScript("OnLeave", function(self) self.over = nil; paint(self) end)
+		c:SetScript("OnClick", function(self)
+			if not enabled() then return end
+			local v = self.value
+			local before = opt.get(v) and true or false
+			opt.set(v, not before)
+			Changed(stack, { label = (opt.label or "") .. ": " .. tostring(self.text:GetText()), get = function() return opt.get(v) and true or false end,
+				set = function(on) opt.set(v, on) end, after = opt.after }, before, f.chips[i])
+			stack:RefreshAll()
+			if opt.after then opt.after() end
+		end)
+		f.chips[i] = c
+		return c
+	end
+	local function measure(width)
+		label:SetWidth(width)
+		local y = ROW_PAD + math.ceil(label:GetStringHeight() or 12)
+		if sub then sub:SetWidth(width); y = y + 3 + math.ceil(sub:GetStringHeight() or 10) end
+		y = y + 8
+		local x = 0
+		for i, c in ipairs(f.chips) do
+			if c:IsShown() then
+				local w = c.w or 60
+				if x > 0 and x + w > width then x = 0; y = y + 30 end
+				c:ClearAllPoints()
+				c:SetPoint("TOPLEFT", x, -y)
+				x = x + w + 6
+			end
+		end
+		return y + 24 + ROW_PAD + 2
+	end
+	f.eluiMeasure = function(_, width) return measure(width) end
+	function f:Refresh()
+		local list, key = items(), {}
+		for i, it in ipairs(list) do
+			local c = f.chips[i] or newChip(i)
+			c.value = it.value
+			c.text:SetText(tostring(it.text))
+			c.w = math.ceil(StringWidth(c.text)) + 20
+			c:SetWidth(c.w)
+			c.on = opt.get(it.value) and true or false
+			paint(c)
+			c:Show()
+			key[i] = tostring(it.text)
+		end
+		for i = #list + 1, #f.chips do f.chips[i]:Hide() end
+		self:SetAlpha(enabled() and 1 or 0.4)
+		local k = table.concat(key, "\n")
+		if f.key ~= k then
+			f.key = k
+			local h = measure(stack.width)
+			if f.stackEntry then stack:SetHeightOf(f, h) end
+		end
+	end
+	f:Refresh()
+	if cut then Tooltip(f, opt.label, opt.desc); f:EnableMouse(true) end
+	f.searchInfo = opt.label and SearchInfo(opt, { choices = function()
+		local t = {}
+		for _, it in ipairs(items()) do t[#t + 1] = tostring(it.text) end
+		return table.concat(t, " ")
+	end })
+	stack:Add(f, measure(stack.width), 0)
+	return f
+end
 
 ------------------------------------------------------------------------
 -- Toggle
@@ -1620,6 +1880,7 @@ function UI.PopupFrames() return popup, catcher end -- (for tests and a window m
 
 -- items = { { value, text, icon?, title? }, ... }. A title row can't be clicked.
 -- opts.width overrides the owner's width; opts.atCursor opens it at the mouse.
+local POPUP_ROWS = 14
 local function OpenPopup(owner, items, current, onPick, opts)
 	opts = opts or {}
 	local T = ThemeOf(owner)
@@ -1656,45 +1917,81 @@ local function OpenPopup(owner, items, current, onPick, opts)
 	popup.bg:SetVertexColor(rgba(T.surface))
 	for _, b in ipairs(popup.buttons) do b:Hide() end
 	local width = opts.width or (owner and owner:GetWidth()) or 200
-	for i, item in ipairs(items) do
-		local b = popup.buttons[i]
-		if not b then
-			b = CreateFrame("Button", nil, popup)
-			b:SetHeight(22)
-			b.hl = U.Round(b, 4, "BACKGROUND")
-			b.hl:SetAllPoints(b)
-			b.hl:Hide()
-			b.icon = b:CreateTexture(nil, "ARTWORK")
-			b.icon:SetSize(16, 16)
-			b.icon:SetPoint("LEFT", 8, 0)
-			b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-			b.text = Text(b, T.font, T.text)
-			b.text:SetWordWrap(false)
-			b:SetScript("OnEnter", function(self) if not self.isTitle then self.hl:Show() end end)
-			b:SetScript("OnLeave", function(self) if not self.selected then self.hl:Hide() end end)
-			popup.buttons[i] = b
-		end
-		b.hl:SetVertexColor(rgba(T.accentDim))
-		b:SetPoint("TOPLEFT", 3, -3 - (i - 1) * 22)
-		b:SetPoint("RIGHT", -3, 0)
-		b.icon:SetShown(item.icon ~= nil)
-		if item.icon then b.icon:SetTexture(item.icon) end
-		b.text:ClearAllPoints()
-		b.text:SetPoint("LEFT", item.icon and 30 or 10, 0)
-		b.text:SetPoint("RIGHT", -10, 0)
-		b.text:SetText(item.text)
-		b.isTitle = item.title and true or false
-		b.selected = not b.isTitle and current ~= nil and item.value == current
-		b.hl:SetShown(b.selected)
-		b.text:SetTextColor(rgba((b.isTitle and T.muted) or (b.selected and T.accent) or T.text))
-		b:SetScript("OnClick", function()
-			if b.isTitle then return end
-			ClosePopup()
-			onPick(item.value)
-		end)
-		b:Show()
+	-- a long list (fonts, sounds) shows POPUP_ROWS at a time: the wheel or its bar moves it (EverlookUI 41)
+	local count = #items
+	local rows = math.min(count, POPUP_ROWS)
+	local offset, fill = 0, nil
+	local function move(to)
+		to = math.max(0, math.min(count - rows, math.floor(to + 0.5)))
+		if to ~= offset then offset = to; fill() end
 	end
-	popup:SetSize(width, #items * 22 + 6)
+	if count > rows then
+		for i, item in ipairs(items) do
+			if current ~= nil and not item.title and item.value == current then
+				offset = math.max(0, math.min(count - rows, i - math.ceil(rows / 2)))
+				break
+			end
+		end
+		if not popup.bar then
+			popup.bar = UI.ScrollBar(popup, {
+				state = function() return popup.offset, popup.count - popup.rows, popup.rows / popup.count end,
+				set = function(v) popup.move(v) end,
+				page = function() return popup.rows - 1 end,
+			})
+			popup.bar:SetPoint("TOPRIGHT", 0, -4)
+			popup.bar:SetPoint("BOTTOMRIGHT", 0, 4)
+			popup:SetScript("OnMouseWheel", function(self, delta) self.move(self.offset - delta * 3) end)
+		end
+	end
+	popup:EnableMouseWheel(count > rows)
+	popup.count, popup.rows, popup.move = count, rows, move
+	fill = function()
+		popup.offset = offset
+		for i = 1, rows do
+			local item = items[offset + i]
+			local b = popup.buttons[i]
+			if not b then
+				b = CreateFrame("Button", nil, popup)
+				b:SetHeight(22)
+				b.hl = U.Round(b, 4, "BACKGROUND")
+				b.hl:SetAllPoints(b)
+				b.hl:Hide()
+				b.icon = b:CreateTexture(nil, "ARTWORK")
+				b.icon:SetSize(16, 16)
+				b.icon:SetPoint("LEFT", 8, 0)
+				b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+				b.text = Text(b, T.font, T.text)
+				b.text:SetWordWrap(false)
+				b:SetScript("OnEnter", function(self) if not self.isTitle then self.hl:Show() end end)
+				b:SetScript("OnLeave", function(self) if not self.selected then self.hl:Hide() end end)
+				popup.buttons[i] = b
+			end
+			b.hl:SetVertexColor(rgba(T.accentDim))
+			b:SetPoint("TOPLEFT", 3, -3 - (i - 1) * 22)
+			b:SetPoint("RIGHT", count > rows and -12 or -3, 0)
+			b.icon:SetShown(item.icon ~= nil)
+			if item.icon then b.icon:SetTexture(item.icon) end
+			b.text:ClearAllPoints()
+			b.text:SetPoint("LEFT", item.icon and 30 or 10, 0)
+			b.text:SetPoint("RIGHT", -10, 0)
+			U.SetFont(b.text, T.font)
+			if item.font then pcall(b.text.SetFont, b.text, item.font, T.font + 1, "") end -- a font shows itself
+			b.text:SetText(item.text)
+			b.isTitle = item.title and true or false
+			b.selected = not b.isTitle and current ~= nil and item.value == current
+			b.hl:SetShown(b.selected)
+			b.text:SetTextColor(rgba((b.isTitle and T.muted) or (b.selected and T.accent) or T.text))
+			b:SetScript("OnClick", function()
+				if b.isTitle then return end
+				ClosePopup()
+				onPick(item.value)
+			end)
+			b:Show()
+		end
+		if popup.bar then popup.bar:Update() end
+	end
+	popup:SetSize(width, rows * 22 + 6)
+	fill()
 	popup:ClearAllPoints()
 	if opts.atCursor or not owner then
 		local x, y = GetCursorPosition()
@@ -2330,11 +2627,13 @@ function UI.TextArea(parent, width, height)
 	box:SetScript("OnCursorChanged", function(_, _, y, _, h)
 		y = -y
 		local top = scroll:GetVerticalScroll()
-		if y < top then want = y
-		elseif y + h > top + scroll:GetHeight() then want = y + h - scroll:GetHeight()
+		local to
+		if y < top then to = y
+		elseif y + h > top + scroll:GetHeight() then to = y + h - scroll:GetHeight()
 		else want = nil return end
-		setScroll(want)
-		if math.abs(scroll:GetVerticalScroll() - want) < 1 then want = nil end
+		want = to
+		setScroll(to) -- may run OnSizeChanged below, which clears want
+		if math.abs(scroll:GetVerticalScroll() - to) < 1 then want = nil end
 	end)
 	box:HookScript("OnSizeChanged", function()
 		update()
@@ -2389,6 +2688,7 @@ function UI.LinkWindow(name, T, intro, url)
 	f:EnableMouse(true)
 	f:Hide()
 	WindowChrome(f, T)
+	f.eluiPopup = true -- it lies over a window; the home neither draws it inside nor steps aside for it (EverlookUI 39)
 	local text = Text(f, T.font, T.text)
 	text:SetPoint("TOPLEFT", 16, -14)
 	text:SetPoint("TOPRIGHT", -16, -14)
@@ -3460,6 +3760,7 @@ function App:Section(id, title, build, opts)
 	if type(opts) == "table" then
 		s.group, s.panel, s.show, s.hide = opts.group, opts.panel and true or nil, opts.show, opts.hide
 		s.escape = opts.escape -- (EverlookUI 29) fn(frame, app, section) -> true when the page used Escape itself
+		s.parent = opts.parent -- (EverlookUI 41) the page this one belongs to: it isn't listed, and Escape goes back there
 	end
 	self.sections[id] = s
 	self.order[#self.order + 1] = id
@@ -3607,13 +3908,16 @@ function App:EnsureSearchIndex(one)
 	return false
 end
 
--- After the window opens: build the other pages one per frame, so the first search is instant.
+-- While the search box has the focus: build the other pages one per frame, so they are there when you type. A page
+-- nobody opens or searches is never built (EverlookUI 38; before, all of them were built after the window opened).
+-- Search builds whatever is still missing at once, so the first letter already finds every setting.
 function App:WarmSearch()
 	if self.warming then return end
 	self.warming = true
 	local app = self
 	local function step()
-		if not app:IsShown() or not app:EnsureSearchIndex(true) then app.warming = nil return end
+		local box = app.window and app.window.searchBox
+		if not (app.window and app.window:IsShown()) or not (box and box:HasFocus()) or not app:EnsureSearchIndex(true) then app.warming = nil return end
 		C_Timer.After(0, step)
 	end
 	C_Timer.After(0, step)
@@ -3868,7 +4172,7 @@ function App:CreateSearch(f, width, parent)
 		clear:SetShown(not empty)
 	end
 	box.UpdateHint = update
-	box:HookScript("OnEditFocusGained", update)
+	box:HookScript("OnEditFocusGained", function() update(); app:WarmSearch() end)
 	box:HookScript("OnEditFocusLost", update)
 	-- searches once per frame at most, however fast you type or paste
 	local pending
@@ -3982,9 +4286,6 @@ local function RestorePosition(app, f)
 	end
 end
 
-local function StringWidth(fs)
-	return (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()) or fs:GetStringWidth() or 0
-end
 
 -- The icon for a tool link without one, from its label.
 local function ToolIcon(d)
@@ -4121,7 +4422,7 @@ function App:SidebarWidth()
 	local need = 0
 	for _, id in ipairs(self.order or self:NavOrder()) do
 		local s = self.sections[id]
-		if s then need = math.max(need, width(s.title, T.font) + 34 + 6 + 16 + 6) end
+		if s and not s.parent then need = math.max(need, width(s.title, T.font) + 34 + 6 + 16 + 6) end
 		local g = self:GroupOf(id)
 		if g and g.title then need = math.max(need, width(tostring(g.title):upper(), T.fontSmall) + 18 + 12) end
 	end
@@ -4212,7 +4513,9 @@ function App:CreateWindow()
 		f.navScroll, f.nav = navScroll, nav
 		f.navButtons, f.navHeads = {}, {}
 		local y, lastGroup = 0, nil
-		for i, id in ipairs(self.order) do
+		local listed = {}
+		for _, id in ipairs(self.order) do if not self.sections[id].parent then listed[#listed + 1] = id end end
+		for i, id in ipairs(listed) do
 			local s = self.sections[id]
 			local g = self:GroupOf(id)
 			if g ~= lastGroup then
@@ -4458,7 +4761,6 @@ function App:CreateWindow()
 		app:RefreshUndo()
 		app:RefreshButtons()
 		if spec.onShow then spec.onShow(app) end
-		app:WarmSearch()
 	end)
 	f:SetScript("OnHide", function()
 		clicks:UnregisterEvent("GLOBAL_MOUSE_DOWN")
@@ -4573,7 +4875,7 @@ function App:Preview(id, def)
 	assert(type(def) == "table" and (def.build or def.refresh), "Preview needs build or refresh")
 	self.previews = self.previews or {}
 	self.previews[id or "*"] = def
-	if self.window and self:IsShown() then self:UpdatePageHeader() end
+	if self.window and self.window:IsShown() then self:UpdatePageHeader() end
 	return def
 end
 
@@ -4713,6 +5015,8 @@ function App:PaintNav()
 	-- while searching, the top result's page is lit (the sidebar follows the results; EverlookUI 15)
 	local lit = self.current
 	if self.searching then lit = self.searchLit end
+	local under = lit and self.sections[lit] and self.sections[lit].parent
+	if under then lit = under end
 	for sid, b in pairs(f.navButtons) do
 		local active = sid == lit
 		b.bg:SetShown(active)
@@ -4841,7 +5145,13 @@ function App:Open(id)
 	self:ShowSection(id or self.current or self.order[1])
 end
 
+-- A page drawn in the home closes with the home (not during a click there: that click is still opening something).
 function App:Close()
+	if self:InHome() and not (self.window and self.window:IsShown()) then
+		local hand = UI.hand
+		if hand and not hand.hosting and hand.hostView and hand.hostView.CloseHome then hand.hostView:CloseHome() end
+		return
+	end
 	if self.window then self.window:Hide() end
 end
 
@@ -4860,10 +5170,14 @@ function App:Escape()
 		if not ok then local h = geterrorhandler and geterrorhandler(); if h then h(used) end
 		elseif used then return true end
 	end
+	if s and s.parent and self.sections[s.parent] and not self.searching then self:ShowSection(s.parent) return true end
 	return false
 end
 
-function App:IsShown() return self.window ~= nil and self.window:IsShown() end
+-- On screen: in its own window or, since EverlookUI 40, drawn in the home. Addons ask this before they redraw a page;
+-- until 40 the answer in the home was no, so a page there only changed when something else drew it.
+function App:InHome() return self.hostIn ~= nil and self.hostIn:IsVisible() and true or false end
+function App:IsShown() return self.window ~= nil and self.window:IsShown() or self:InHome() end
 
 function App:Toggle()
 	if self:IsShown() then self:Close() else self:Open() end
@@ -6520,6 +6834,14 @@ function UI.OpenHomeDungeon(name, view)
 	if not ok then report(r) return false end
 	return r ~= false
 end
+-- Opens the home on an addon's page, on its tab `tab` (nil: the one used last). False when there is no home.
+function UI.OpenHomeAddon(folder, tab)
+	local h = UI.home
+	if not (h and h.openAddon) then return false end
+	local ok, r = pcall(h.openAddon, folder, tab)
+	if not ok then report(r) return false end
+	return r ~= false
+end
 function UI.HomeDungeonsShown()
 	local h = UI.home
 	return h and h.dungeonsShown and h.dungeonsShown() or false
@@ -6540,10 +6862,15 @@ end
 --       status = fn() -> text,                      -- one muted line: what you'd otherwise open the addon to learn
 --       badge = fn() -> short text,                 -- the nav row's quiet badge, only when there is something to say
 --       rows = { { label, value = text or fn, icon, desc, onClick = fn, shown = fn } } or fn() -> rows (3-6),
+--                                                     rows without onClick (an addon without a window of its own) are
+--                                                     a list; head = true: a heading in it; maxRows = 20 (default 8)
+--       facts = fn -> { { label, value, onClick } } -- the lines on its card on the home's first page (EverlookUI 39;
+--                                                     default: the rows that have a value, then the other tabs)
 --       primary = { label, onClick = fn },          -- the one gold button
 --       banner = "Interface\\AddOns\\...\\XBanner",   -- a 4:1 picture behind the page's header (EverlookUI 25;
 --                                                     default: its app's spec.banner)
---       open = fn,                                  -- "Open <title>": the addon's own window (default: its slash)
+--       open = fn,                                  -- "Open <title>": the addon's own window (default: its slash;
+--                                                     false: it has none)
 --       settings = fn }                             -- "Settings": the addon's own settings
 --   UI.HomePageOf(folder), UI.OnHomePage(fn)        the page (registered, or one made from its app); listen for new ones
 --   UI.HomeLists(hidden, skip)                      the nav: yours (loaded) and more (off, broken, missing; not hidden)
@@ -6555,15 +6882,27 @@ UI.homePages = UI.homePages or {}
 UI.homeListeners = UI.homeListeners or {}
 
 -- In the order the home lists them. private: never offered to someone who doesn't have it (listed only when installed).
+-- points: what it does, a line each, and page: its page on everlookdb.com, both for its page while it isn't installed.
 -- cf: on CurseForge; app: in the EverlookDB App; color: its own colour (its icon in the home's list and on its page,
 -- EverlookUI 22). The retired ones (folded into Auctions and Crafting) are not here.
 UI.Family = {
 	{ folder = "EverlookDBAuctions", color = { 1.00, 0.78, 0.25 }, name = "EverlookDB Auctions", short = "Auctions", what = "auction prices", icon = "coins",
 	  slash = "/eah", cf = true, app = true,
-	  blurb = "Fresh auction prices in every tooltip, faster selling and buying at the auction house, shopping lists, and your gold and income over time." },
+	  blurb = "Fresh auction prices in every tooltip, faster selling and buying at the auction house, shopping lists, and your gold and income over time.",
+	  page = "auctions-addon.html",
+	  points = { "Prices in every item tooltip: lowest buyout, how many are up, what it usually sells for",
+		"Quick sell: pick an item and it is priced just under the cheapest auction",
+		"Deals: auctions under their usual price, below vendor, and worth disenchanting",
+		"Shopping lists you buy in a few clicks, also pasted from text",
+		"Gold and income of all your characters, week by week" } },
 	{ folder = "EverlookDBCrafting", color = { 0.92, 0.58, 0.34 }, name = "EverlookDB Crafting", short = "Crafting", what = "profession guides", icon = "hammer",
 	  slash = "/ecraft", cf = true, app = true,
-	  blurb = "The cheapest way to level a profession at today's prices, a checklist that walks you through it, and one queue of what you plan to craft." },
+	  blurb = "The cheapest way to level a profession at today's prices, a checklist that walks you through it, and one queue of what you plan to craft.",
+	  page = "everlookdb-crafting.html",
+	  points = { "The cheapest route from your skill to the one you want, at today's prices",
+		"One shopping list: what you have on all characters, what is missing and where to get it",
+		"A small checklist on screen that walks you through every step",
+		"A crafting queue with materials, profit and cooldowns" } },
 	{ folder = "EverlookDBQuests", color = { 0.96, 0.86, 0.50 }, name = "EverlookDB Quests", short = "Quests", what = "quest log and tracker", icon = "scroll",
 	  slash = "/edbq", private = true,
 	  blurb = "A quest log with a map, a quest tracker, what to do before a dungeon, and people to quest with." },
@@ -6572,35 +6911,111 @@ UI.Family = {
 	  blurb = "Camp timers, what this fire gives and lacks, your rested XP, and a checklist for your next campfire upgrade." },
 	{ folder = "EverlookDBSummons", color = { 0.70, 0.56, 1.00 }, name = "EverlookDB Summons", short = "Summons", what = "warlock summons", icon = "globe",
 	  slash = "/esum", app = true,
-	  blurb = "Find a warlock to summon you and whisper them in one click. Warlocks: tell everyone where you summon to." },
+	  blurb = "Find a warlock to summon you and whisper them in one click. Warlocks: tell everyone where you summon to.",
+	  page = "everlookdb-summons.html",
+	  points = { "Everyone who summons right now, with where to and the price",
+		"Click a place on a summoner's card and a polite whisper goes out",
+		"Warlocks: pick your places and price, press Start, and players with the addon see you" } },
+	{ folder = "EverlookDBLockouts", color = { 0.92, 0.52, 0.72 }, name = "EverlookDB Lockouts", short = "Lockouts", what = "dungeon runs per hour", icon = "clock",
+	  slash = "/elock", app = true,
+	  blurb = "How many times you entered each dungeon this hour, when the next run opens, a history of your runs, and your raid lockouts.",
+	  page = "everlookdb-lockouts.html",
+	  points = { "Runs of each dungeon this hour against the limit, and when the next one opens",
+		"A history of your runs, with time and gold",
+		"Raids and daily dungeons you are saved to",
+		"A small box, a minimap button, or a plugin on EverlookDB Bar" } },
+	{ folder = "EverlookDBRespec", color = { 0.96, 0.70, 0.36 }, name = "EverlookDB Respec", short = "Respec", what = "respec costs", icon = "undo",
+	  slash = "/respec", app = true,
+	  blurb = "What a respec costs each of your characters now, talents and legacy perks, and when it gets cheaper.",
+	  page = "everlookdb-respec.html",
+	  points = { "What each of your characters pays for a respec now",
+		"When it gets cheaper, and by how much",
+		"Talents, the second spec and legacy perks",
+		"Very small; a plugin on EverlookDB Bar when you have it" } },
+	{ folder = "EverlookDBInventory", color = { 0.62, 0.78, 0.94 }, name = "EverlookDB Inventory", short = "Inventory", what = "items on every character", icon = "bag",
+	  slash = "/einv", private = true,
+	  blurb = "Where every item is, on every character of every WoW account you play. Hold Shift over an item." },
 	{ folder = "EverlookPets", color = { 0.56, 0.80, 0.42 }, name = "EverlookDB Pets", short = "Pets", what = "hunter pets", icon = "paw",
 	  slash = "/epets", cf = true, app = true,
-	  blurb = "For hunters: what your pet knows, the best rank its level allows and where to learn it, and a bestiary of tameable beasts." },
+	  blurb = "For hunters: what your pet knows, the best rank its level allows and where to learn it, and a bestiary of tameable beasts.",
+	  page = "everlook-pets.html",
+	  points = { "What your pet can still learn, the most useful first",
+		"Which beast teaches it, and where the nearest ones are",
+		"Every tameable beast with levels, zones and a wishlist" } },
 	{ folder = "MouseoverMacros", color = { 0.46, 0.68, 1.00 }, name = "EverlookDB Macros", short = "Macros", what = "macros and ring", icon = "keyboard",
 	  slash = "/emacros", cf = true, app = true,
-	  blurb = "A bigger macro window with an editor, mouseover macros in a few clicks, backups, and a ring menu on a held key." },
+	  blurb = "A bigger macro window with an editor, mouseover macros in a few clicks, backups, and a ring menu on a held key.",
+	  page = "mouseover-macros.html",
+	  points = { "Every macro in one window with an editor and a check of spell names",
+		"Mouseover macros for your class in a few clicks",
+		"A ring menu on a held key",
+		"Deleted macros and earlier versions can be put back" } },
 	{ folder = "EverlookBar", color = { 0.40, 0.80, 0.84 }, name = "EverlookDB Bar", short = "Bar", what = "info bars and minimap", icon = "bars",
 	  slash = "/ebar", cf = true, app = true,
-	  blurb = "Info bars with XP, gold, bags, durability, boats and flight timers, and a clean minimap with one drawer for addon buttons." },
+	  blurb = "Info bars with XP, gold, bags, durability, boats and flight timers, and a clean minimap with one drawer for addon buttons.",
+	  page = "everlook-bar.html",
+	  points = { "XP, gold, bags, durability, clock and more, on bars you place yourself",
+		"Boat and zeppelin times, and a timer for your flight",
+		"A clean minimap with one drawer for all addon buttons" } },
 	{ folder = "Whack", color = { 0.94, 0.42, 0.42 }, name = "Whack", short = "Whack", what = "combat text", icon = "sword",
 	  slash = "/whack", app = true,
-	  blurb = "Your hits and the hits you take as scrolling numbers, where and how you want them." },
+	  blurb = "Your hits and the hits you take as scrolling numbers, where and how you want them.",
+	  page = "whack.html",
+	  points = { "Your hits and the hits you take, in two areas you can place anywhere",
+		"Bigger numbers for crits, with several animations and fonts",
+		"Weapon procs, loot and reputation, if you want them" } },
 	{ folder = "EverlookDBMail", color = { 0.74, 0.64, 1.00 }, name = "EverlookDB Mail", short = "Mail", what = "a faster mailbox", icon = "page",
 	  slash = "/email", cf = true,
-	  blurb = "Tick mails and open or return them, Open all, a tag on every mail that says what it is, and names that complete as you type." },
+	  blurb = "Tick mails and open or return them, Open all, a tag on every mail that says what it is, and names that complete as you type.",
+	  points = { "Open all, or tick the mails you want",
+		"A tag on every mail: sold, expired, outbid, from an alt",
+		"Shift-click takes everything in a mail",
+		"Names complete as you type" } },
 	{ folder = "EverlookDBChat", color = { 0.44, 0.84, 0.64 }, name = "EverlookDB Chat", short = "Chat", what = "chat improvements", icon = "chat",
 	  slash = "/echat", app = true,
-	  blurb = "Timestamps, class-coloured names, copy chat, chat history and short channel names, each one a switch." },
+	  blurb = "Timestamps, class-coloured names, copy chat, chat history and short channel names, each one a switch.",
+	  page = "everlookdb-chat.html",
+	  points = { "Timestamps, class-coloured names and short channel names",
+		"Copy chat, click links, search what was said",
+		"Chat history that survives a reload",
+		"About 40 small parts, each one a switch" } },
+	{ folder = "EverlookDBSpellLog", color = { 0.60, 0.70, 0.98 }, name = "EverlookDB Spell Log", short = "Spell Log", what = "every spell you cast", icon = "book",
+	  slash = "/elog", private = true,
+	  blurb = "Every spell you cast: what it healed or hit for, your buffs and what they did." },
 	{ folder = "PlayerNotes", color = { 0.94, 0.76, 0.52 }, name = "Player Notes", short = "Notes", what = "notes on players", icon = "note",
 	  slash = "/note", app = true,
-	  blurb = "A private note on any player, shown in tooltips, in chat and when they join your group." },
+	  blurb = "A private note on any player, shown in tooltips, in chat and when they join your group.",
+	  page = "player-notes.html",
+	  points = { "Right-click a player and write a note",
+		"It shows in tooltips, in chat and when they join your group",
+		"Notes stay on your computer" } },
 	{ folder = "KhaliaRaidFrames", color = { 0.54, 0.74, 1.00 }, name = "Khalia Raid Frames", short = "Khalia", what = "party and raid frames", icon = "frames",
 	  slash = "/khalia", cf = true, app = true,
-	  blurb = "Clean party and raid frames with click-casting, aura indicators and dispel highlights." },
+	  blurb = "Clean party and raid frames with click-casting, aura indicators and dispel highlights.",
+	  page = "khalia.html",
+	  points = { "Party, raid and large-raid layouts that switch by themselves",
+		"Click-casting and hover-casting",
+		"Your HoTs, debuffs you can remove, incoming heals and range",
+		"Party frames that keep working in combat" } },
 	{ folder = "AuraCode", color = { 0.80, 0.56, 1.00 }, name = "AuraCode", short = "AuraCode", what = "auras as code", icon = "sparkle",
 	  slash = "/ac", private = true,
 	  blurb = "Your ForeverAuras auras as readable code, applied when you log in." },
 }
+
+-- Where to read about it and get it: its page on the site, else its GitHub page.
+function UI.FamilyLink(e)
+	return e.page and ("https://everlookdb.com/" .. e.page) or ("https://github.com/quikmn/" .. e.folder)
+end
+
+-- A link to copy, in one small window all of ours share (an addon can't open a browser).
+local linkWindow
+function UI.ShowLink(url, intro)
+	if not linkWindow then linkWindow = UI.LinkWindow("EverlookUILinkWindow", nil, nil, url) end
+	linkWindow:Hide()
+	linkWindow:SetLink(intro or "Press Ctrl+C to copy the link, then paste it in your browser.", url)
+	linkWindow:Show()
+	return linkWindow
+end
 
 function UI.FamilyEntry(folder)
 	for _, e in ipairs(UI.Family) do if e.folder == folder then return e end end
@@ -6717,7 +7132,7 @@ function UI.HomePageOf(folder)
 			local a = appOf(folder)
 			merged.banner = a and a.spec and a.spec.banner or nil
 		end
-		if not merged.open and fam.slash then merged.open = function() UI.RunSlash(fam.slash, "") end end
+		if merged.open == nil and fam.slash then merged.open = function() UI.RunSlash(fam.slash, "") end end
 		return merged
 	end
 	local app = appOf(folder)
@@ -6727,7 +7142,7 @@ function UI.HomePageOf(folder)
 		local rows = {}
 		for _, id in ipairs(app:NavOrder()) do
 			local s = app.sections[id]
-			if s and #rows < 6 then
+			if s and not s.parent and #rows < 6 then
 				rows[#rows + 1] = { label = s.title, icon = s.icon or UI.PageIcon(s.title), onClick = function() app:Open(id) end,
 					app = app, section = id }
 			end
@@ -6741,7 +7156,27 @@ function UI.HomePageOf(folder)
 	return page
 end
 
--- The nav: yours = loaded family members (and any other addon that registered a page), more = the rest that can be
+-- EverlookDB addons that run but aren't in UI.Family (a new one, or an older copy of this library): by their folder's
+-- name, without the ones that only carry data for another addon (Name_Part) or dress another addon (a skin).
+local function unlisted(seen)
+	local found, get = {}, addonApi("GetAddOnMetadata")
+	local count = addonApi("GetNumAddOns")
+	local ok, n = pcall(count or error)
+	if not ok or type(n) ~= "number" then return found end
+	local info = addonApi("GetAddOnInfo")
+	for i = 1, n do
+		local good, folder = pcall(info, i)
+		if good and type(folder) == "string" and folder:find("^Everlook") and not folder:find("_", 1, true)
+			and not folder:find("Skin", 1, true) and not seen[folder] and UI.AddonState(folder) == "loaded" then
+			local okT, title = pcall(get or error, folder, "Title")
+			title = okT and type(title) == "string" and title:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") or folder
+			found[folder] = title:gsub("^EverlookDB%s+", "")
+		end
+	end
+	return found
+end
+
+-- The nav: yours = loaded family members (and any other addon of ours that runs), more = the rest that can be
 -- offered: off and broken ones, and missing ones that are public and not hidden. hidden[folder] = true hides one;
 -- skip[folder] = true leaves one out (the home's own addon).
 function UI.HomeLists(hidden, skip)
@@ -6758,13 +7193,14 @@ function UI.HomeLists(hidden, skip)
 			end
 		end
 	end
-	local extra = {}
-	for folder in pairs(UI.homePages) do
+	local extra, names = {}, unlisted(seen)
+	for folder in pairs(UI.homePages) do names[folder] = UI.homePages[folder].title or names[folder] or folder end
+	for folder in pairs(names) do
 		if not seen[folder] and not skip[folder] then extra[#extra + 1] = folder end
 	end
 	table.sort(extra)
 	for _, folder in ipairs(extra) do
-		yours[#yours + 1] = { folder = folder, entry = { folder = folder, short = UI.homePages[folder].title or folder }, state = "loaded" }
+		yours[#yours + 1] = { folder = folder, entry = { folder = folder, short = names[folder] }, state = "loaded" }
 	end
 	return yours, more
 end
@@ -7059,6 +7495,11 @@ function UI.HomeView(parent, opts)
 		if cur then self:Fit(nil) end
 	end
 
+	function v:CloseHome()
+		local top = topWindow(self)
+		if top ~= self then top:Hide() end
+	end
+
 	-- An app page drawn here (App:Open during a click on this page, or this addon's own app while its page is shown).
 	function v:HostApp(app, id, fromShowSection)
 		if hand.hosting ~= self and not self:IsVisible() then return false end
@@ -7076,14 +7517,15 @@ function UI.HomeView(parent, opts)
 		end
 		local t = (hand.hosting == self) and self.ranTab or nil
 		if not t then
+			local tabId = app.sections[id].parent or id -- a page under a page: its parent's tab
 			for i, d in ipairs(self.tabDefs or {}) do
 				local l = self.learned[key(d.label)]
-				if (d.app == app and d.section == id) or (l and l.app == app and l.section == id) then t = i break end
+				if (d.app == app and d.section == tabId) or (l and l.app == app and l.section == tabId) then t = i break end
 			end
 		end
 		self.hosted = { app = app, id = id, tab = t }
 		if t and self.tabDefs[t] then
-			self.learned[key(self.tabDefs[t].label)] = { app = app, section = id }
+			self.learned[key(self.tabDefs[t].label)] = { app = app, section = app.sections[id].parent or id }
 			self:Remember(t)
 		end
 		hand.hostView = self
@@ -7114,11 +7556,31 @@ function UI.HomeView(parent, opts)
 		return true
 	end
 
-	-- Back to the addon's list (its rows and the gold button) from whatever is drawn here: the "Overview" link, or a
-	-- click on the addon in the home's own list. It stays on the list for this visit and the next (the tab shown last
-	-- is forgotten). True when something was drawn.
+	-- The first tab that shows a page, or the one called `want`. Not one that can't be drawn here (nohost), and not one
+	-- that does something: action rows are no tabs, page = false says it, and older addons are known by their first word.
+	local DOES = { Move = true, Copy = true, Test = true, Unlock = true, Lock = true, New = true, Reset = true }
+	local function openingTab(want)
+		local first
+		for i, d in ipairs(v.tabDefs or {}) do
+			local l = homeValue(d.label)
+			if d.page ~= false and not v.nohost[key(d.label)] and (d.page == true or not DOES[tostring(l):match("^%a+") or ""]) then
+				if want ~= nil and l == want then return i end
+				first = first or i
+			end
+		end
+		return first
+	end
+
+	-- Back to the start of the addon's page from whatever is drawn here (a click on the addon in the home's own list):
+	-- its first tab. Without a tab that can be drawn here (or the "Overview" link of such a page): its list and the gold
+	-- button. True when something was drawn.
 	function v:ShowList()
 		if not self.hosted then return false end
+		local first = openingTab()
+		if first then
+			if self.hosted.tab ~= first then self:Run(self.tabDefs[first].onClick, first) end
+			return true
+		end
 		self:Release()
 		self.autoFor = self.folder
 		local st = opts.store and opts.store()
@@ -7155,7 +7617,9 @@ function UI.HomeView(parent, opts)
 
 	-- Runs a click on this page (a tab, a row, a link, the gold button): what it opens is drawn here when it can be,
 	-- else it takes the home's place. Something that only does a thing (no window) leaves the page as it is.
-	function v:Run(fn, t)
+	-- auto: the page opened this tab by itself, so a window that can't be drawn here is put away again (returns true:
+	-- the next tab may do better).
+	function v:Run(fn, t, auto)
 		if type(fn) ~= "function" then return end
 		local prev = self.hosted
 		if prev and prev.frame then -- let it go for the click, so opening it again is seen
@@ -7172,15 +7636,16 @@ function UI.HomeView(parent, opts)
 		if not (self.hosted and self.hosted ~= prev) then
 			local new
 			for w in pairs(UI.ShownWindows()) do
-				if not before[w] and w ~= top and w:GetParent() == UIParent and not w.eluiHosted then new = w break end
+				if not before[w] and w ~= top and w:GetParent() == UIParent and not w.eluiHosted and not w.eluiPopup then new = w break end
 			end
 			if new then
 				if UI.CanHost(new) then
 					self:HostWindow(new, t)
 				else
 					if t and self.tabDefs[t] then self.nohost[key(self.tabDefs[t].label)] = true end
-					UI.HandOff(top, new)
-					return
+					if not auto then UI.HandOff(top, new) return end
+					new:Hide()
+					return true
 				end
 			elseif prev and prev.frame then
 				self:HostWindow(prev.frame, prev.tab) -- it only did something: the page stays
@@ -7255,7 +7720,7 @@ function UI.HomeView(parent, opts)
 		local n = 0
 		if not hosted then
 			for _, d in ipairs(rowList or {}) do
-				if n >= HOME_MAX_ROWS then break end
+				if n >= (rowList.max or HOME_MAX_ROWS) then break end
 				n = n + 1
 				local r = row(n)
 				r:ClearAllPoints()
@@ -7264,7 +7729,11 @@ function UI.HomeView(parent, opts)
 				r.label:SetText(homeValue(d.label) or "")
 				r.value:SetText(homeValue(d.value) or "")
 				r.label:SetPoint("RIGHT", r.value, "LEFT", -12, 0)
+				-- head = true: a quiet heading between rows
 				if UI.SetIcon(r.icon, d.icon or UI.PageIcon(homeValue(d.label))) then r.icon:SetVertexColor(rgba(T.accent)) end
+				r.icon:SetShown(not d.head)
+				r.label:SetPoint("LEFT", d.head and 12 or 40, d.head and -4 or 0)
+				r.label:SetTextColor(rgba(d.head and T.muted or T.text))
 				r.desc, r.fn, r.tab = d.desc, d.onClick, d.tab
 				r.chev:SetShown(d.onClick ~= nil)
 				r:EnableMouse(d.onClick ~= nil or d.desc ~= nil)
@@ -7282,8 +7751,8 @@ function UI.HomeView(parent, opts)
 		if n > 0 then y = y + n * HOME_ROW_H + 8 + 16 end
 		-- one gold button: only while nothing is drawn (what's drawn may have its own); else it's a link top right
 		local lnk = {}
-		-- something is drawn: the way back to the list, first in the row
-		if hosted then lnk[1] = { label = "Overview", icon = "chevron-left", run = true, onClick = function() v:ShowList() end } end
+		-- something is drawn on a page without tabs: the way back to its list, first in the row
+		if hosted and nt == 0 then lnk[1] = { label = "Overview", icon = "chevron-left", run = true, onClick = function() v:ShowList() end } end
 		if primaryDef and not hosted then
 			primary:SetText(homeValue(primaryDef.label) or "")
 			primary:SetWidth(math.max(140, math.ceil(primary.label:GetStringWidth() or 100) + 40))
@@ -7294,7 +7763,11 @@ function UI.HomeView(parent, opts)
 		else
 			v.primaryFn = nil
 			primary:Hide()
-			if primaryDef then lnk[#lnk + 1] = { label = homeValue(primaryDef.label) or "", icon = "star", onClick = primaryDef.onClick } end
+			-- (not when a tab already says the same)
+			local label = primaryDef and tostring(homeValue(primaryDef.label) or "") or ""
+			local same = label == "" or primaryDef.tab or (nt > 0 and label:find("^Open ")) or false
+			for _, d in ipairs(v.tabDefs) do same = same or homeValue(d.label) == label end
+			if not same then lnk[#lnk + 1] = { label = label, icon = "star", onClick = primaryDef.onClick } end
 		end
 		for _, d in ipairs(linkDefs or {}) do lnk[#lnk + 1] = d end
 		local prev
@@ -7325,19 +7798,43 @@ function UI.HomeView(parent, opts)
 		what:SetText((page and page.what) or e.what or "")
 	end
 
-	-- not installed: what it does and where to get it; no gold button
-	local function missing(e)
-		head(e, nil, true)
-		local get
-		if e.cf and e.app then get = "Free on CurseForge and in the EverlookDB App: look for \226\128\156" .. e.name .. "\226\128\157."
-		elseif e.cf then get = "Free on CurseForge: look for \226\128\156" .. e.name .. "\226\128\157."
-		elseif e.app then get = "Free in the EverlookDB App: look for \226\128\156" .. e.name .. "\226\128\157."
-		else get = "" end
-		layout(nil, nil, { { label = "Hide this", icon = "close", run = true, onClick = function() if opts.onHide then opts.onHide(e.folder) end end } },
-			(e.blurb or "") .. "\n\n" .. get)
+	local function hideLink(e)
+		return { label = "Hide this", icon = "close", run = true, onClick = function() if opts.onHide then opts.onHide(e.folder) end end }
 	end
 
-	-- turned off (or it couldn't start): one gold button
+	-- what it does, a row each (UI.Family's points)
+	local function pointRows(e)
+		local rows = { max = 16 }
+		if e.points then
+			rows[1] = { head = true, label = "What it does" }
+			for _, p in ipairs(e.points) do rows[#rows + 1] = { label = p, icon = "check" } end
+		end
+		return rows
+	end
+
+	-- not installed: what it does and every place to get it, each with a link to copy
+	local function missing(e)
+		head(e, nil, false)
+		local rows = pointRows(e)
+		rows[#rows + 1] = { head = true, label = "How to get it (free)" }
+		local function get(label, value, url, desc)
+			rows[#rows + 1] = { label = label, value = value, icon = "download", desc = desc, onClick = function() UI.ShowLink(url) end }
+		end
+		if e.app then
+			get("EverlookDB App", "installs it and keeps it up to date", "https://everlookdb.com/everlookdb-app.html",
+				"Our free app for Windows and Mac. It has every addon of ours. Click for the link.")
+		end
+		if e.cf then
+			get("CurseForge", "look for \226\128\156" .. e.name .. "\226\128\157", "https://www.curseforge.com/wow/search?search=" .. e.name:gsub(" ", "+"),
+				"In the CurseForge app or on its site. Click for the link.")
+		end
+		get("WowUp or by hand", "github.com/quikmn/" .. e.folder, "https://github.com/quikmn/" .. e.folder,
+			"WowUp: Get Addons, Install from URL, and paste this link. By hand: the newest zip is under Releases.")
+		layout(rows, e.page and { label = "Pictures and more", onClick = function() UI.ShowLink(UI.FamilyLink(e)) end } or nil,
+			{ hideLink(e) }, e.blurb or "")
+	end
+
+	-- turned off (or it couldn't start): what it does and one gold button
 	local function off(e, state, reason)
 		head(e, nil, true)
 		local text = e.blurb or ""
@@ -7354,7 +7851,7 @@ function UI.HomeView(parent, opts)
 		else
 			text = text .. "\n\nIt's installed but didn't start" .. (UI.AddonReasons[reason or ""] and (": " .. UI.AddonReasons[reason]) or "") .. "."
 		end
-		layout(nil, primaryDef, { { label = "Hide this", icon = "close", run = true, onClick = function() if opts.onHide then opts.onHide(e.folder) end end } }, text)
+		layout(pointRows(e), primaryDef, { hideLink(e) }, text)
 	end
 
 	local function loaded(e, page)
@@ -7381,7 +7878,10 @@ function UI.HomeView(parent, opts)
 			linkDefs[#linkDefs + 1] = { label = "Open " .. (page.title or e.short or ""), icon = "external", onClick = page.open }
 		end
 		if page.settings then linkDefs[#linkDefs + 1] = { label = "Settings", icon = "gear", onClick = page.settings } end
-		layout(list, page.primary, linkDefs, homeValue(page.status), tabs)
+		local text = homeValue(page.status)
+		if #list == 0 and (text == nil or text == "") then text = e.blurb end
+		list.max = page.maxRows
+		layout(list, page.primary, linkDefs, text, tabs)
 		return tabs
 	end
 
@@ -7392,24 +7892,19 @@ function UI.HomeView(parent, opts)
 		local state, reason = UI.AddonState(folder)
 		if state == "loaded" or UI.homePages[folder] then
 			local tabs = loaded(e, UI.HomePageOf(folder))
-			-- the first visit of this page while the home is open: the tab you used last is shown again, but only one
-			-- that showed a page here before (remembered when it did) or one the addon marks page = true. Opening the
-			-- page never clicks anything else for you: a tab that does something (unlock, copy, test) only runs when
-			-- you click it. Nothing remembered: the page's list.
+			-- the first visit of this page while the home is open: the tab you used last is drawn, else the first one
+			-- (EverlookUI 39; before, a list that said the same as the tabs). A tab that does something (unlock, copy,
+			-- test) only runs when you click it. One that can't be drawn here is skipped; none left: the page's list.
 			if not self.hosted and #tabs > 0 and self.autoFor ~= folder then
 				self.autoFor = folder
 				local st = opts.store and opts.store()
 				local want = type(st) == "table" and st[folder] or nil
-				local pick
-				for i, d in ipairs(tabs) do
-					if not d.action and homeValue(d.label) == want and not self.nohost[key(d.label)] then pick = i break end
+				for _ = 1, #tabs do
+					local pick = openingTab(want)
+					if not pick or self.hosted or not self:IsVisible() then break end
+					if not self:Run(self.tabDefs[pick].onClick, pick, true) then break end
 				end
-				if not pick then
-					for i, d in ipairs(tabs) do
-						if d.page == true and not self.nohost[key(d.label)] then pick = i break end
-					end
-				end
-				if pick then self:Run(tabs[pick].onClick, pick) end
+				if not self.hosted then loaded(e, UI.HomePageOf(folder)) end
 			end
 		elseif state == "missing" then missing(e)
 		else off(e, state, reason) end
@@ -7642,3 +8137,4 @@ function App:RegisterSettingsPanel()
 	end
 	self.settingsPanel = p
 end
+]==], file))(...)
