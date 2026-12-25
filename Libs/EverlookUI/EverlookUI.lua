@@ -115,11 +115,11 @@
 -- [copy] lines become the few lines of code that do it, so an error names the same line here and in every copy.
 -- The library's code is the plain text between the long brackets.
 local have = select(2, LibStub:GetLibrary("EverlookUI-1", true))
-if have and have >= 52 then return end -- another addon's copy is as new: this one isn't compiled
+if have and have >= 53 then return end -- another addon's copy is as new: this one isn't compiled
 local file = "@Interface/AddOns/" .. tostring((...)) .. "/Libs/EverlookUI/EverlookUI.lua"
 assert(loadstring(("\n"):rep(120) .. [==[
 local LIB_ADDON = ... -- the folder of the addon whose copy this is (its Media\ sits next to this file)
-local MAJOR, MINOR = "EverlookUI-1", 52
+local MAJOR, MINOR = "EverlookUI-1", 53
 local UI = LibStub:NewLibrary(MAJOR, MINOR)
 if not UI then return end
 UI.version = MINOR
@@ -8646,8 +8646,13 @@ function UI.HomeView(parent, opts)
 		local hosted = v.hosted
 		-- tabs
 		local nt = #v.tabDefs
-		strip:SetShown(nt > 0)
-		if nt > 0 then
+		-- one tab, and it is what's drawn: no strip (EverlookUI 53). It could only name the page once more and took a row.
+		local lone = nt == 1 and hosted ~= nil and hosted.tab == 1
+		v.loneTab = lone or nil
+		strip:SetShown(nt > 0 and not lone)
+		if lone then
+			if v.tabs[1] then v.tabs[1]:Hide() end
+		elseif nt > 0 then
 			strip:ClearAllPoints()
 			strip:SetPoint("TOPLEFT", v, "TOPLEFT", 0, -y)
 			strip:SetPoint("RIGHT", v, "RIGHT", 0, 0)
@@ -8684,7 +8689,7 @@ function UI.HomeView(parent, opts)
 			end
 			y = y + HOME_TAB_H + 10
 		end
-		for i = nt + 1, #v.tabs do v.tabs[i]:Hide() end
+		for i = (lone and 1 or nt) + 1, #v.tabs do v.tabs[i]:Hide() end
 		v.contentTop = y
 		content:ClearAllPoints()
 		content:SetPoint("TOPLEFT", v, "TOPLEFT", 0, -y)
