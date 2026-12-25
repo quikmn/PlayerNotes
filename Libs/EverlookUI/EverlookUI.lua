@@ -103,17 +103,18 @@
 --
 -- U.RoundLazy (EverlookUI 45): a rounded box made when it is first shown, for highlights and selections.
 -- UI.List's icon(item) may return "class:MAGE" for the class picture (EverlookUI 46).
+-- A page drawn in the home before its container knows its width is 476 wide, not 200 (EverlookUI 47).
 --
 -- In the addons' copies the code from here on is one long string (sync.py writes it there, unchanged). The game compiles
 -- every copy it loads; this way only the copy that is used is compiled, the others are skipped (EverlookUI 37). The
 -- [copy] lines become the few lines of code that do it, so an error names the same line here and in every copy.
 -- The library's code is the plain text between the long brackets.
 local have = select(2, LibStub:GetLibrary("EverlookUI-1", true))
-if have and have >= 46 then return end -- another addon's copy is as new: this one isn't compiled
+if have and have >= 47 then return end -- another addon's copy is as new: this one isn't compiled
 local file = "@Interface/AddOns/" .. tostring((...)) .. "/Libs/EverlookUI/EverlookUI.lua"
-assert(loadstring(("\n"):rep(114) .. [==[
+assert(loadstring(("\n"):rep(115) .. [==[
 local LIB_ADDON = ... -- the folder of the addon whose copy this is (its Media\ sits next to this file)
-local MAJOR, MINOR = "EverlookUI-1", 46
+local MAJOR, MINOR = "EverlookUI-1", 47
 local UI = LibStub:NewLibrary(MAJOR, MINOR)
 if not UI then return end
 UI.version = MINOR
@@ -7610,7 +7611,11 @@ function App:HostSection(id, container)
 		holder.eluiTheme = self.T
 		s.hostHolder = holder
 		s.scroll = UI.ScrollPage(holder)
-		local width = math.max(200, (container:GetWidth() or 500) - 24)
+		-- a container that can't say its width yet (0 before its first layout) counts as 500 wide, not as 0 (EverlookUI 47:
+		-- the page came out 200 wide then, cards in one column)
+		local cw = container:GetWidth()
+		if not cw or cw < 2 then cw = 500 end
+		local width = math.max(200, cw - 24)
 		s.scroll.child:SetWidth(width)
 		s.stack = UI.Stack(s.scroll.child, width, self.T, { cards = true })
 		s.stack.app, s.stack.section = self, id
