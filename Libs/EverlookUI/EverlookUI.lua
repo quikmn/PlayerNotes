@@ -115,11 +115,11 @@
 -- [copy] lines become the few lines of code that do it, so an error names the same line here and in every copy.
 -- The library's code is the plain text between the long brackets.
 local have = select(2, LibStub:GetLibrary("EverlookUI-1", true))
-if have and have >= 50 then return end -- another addon's copy is as new: this one isn't compiled
+if have and have >= 51 then return end -- another addon's copy is as new: this one isn't compiled
 local file = "@Interface/AddOns/" .. tostring((...)) .. "/Libs/EverlookUI/EverlookUI.lua"
 assert(loadstring(("\n"):rep(120) .. [==[
 local LIB_ADDON = ... -- the folder of the addon whose copy this is (its Media\ sits next to this file)
-local MAJOR, MINOR = "EverlookUI-1", 50
+local MAJOR, MINOR = "EverlookUI-1", 51
 local UI = LibStub:NewLibrary(MAJOR, MINOR)
 if not UI then return end
 UI.version = MINOR
@@ -2789,24 +2789,25 @@ local function OpenPopup(owner, items, current, onPick, opts)
 			b:SetPoint("RIGHT", count > rows and -12 or -3, 0)
 			b.icon:SetShown(item.icon ~= nil)
 			if item.icon then b.icon:SetTexture(item.icon) end
+			-- (a field of its own name, and asked by type: some stand-ins for the game answer every unknown field)
 			local box = item.checked ~= nil and not item.icon and not item.title
-			if box and not b.box then
-				b.box = CreateFrame("Frame", nil, b)
-				b.box:SetSize(14, 14)
-				b.box:SetPoint("LEFT", 9, 0)
-				b.box.bg = U.Round(b.box, 3, "ARTWORK")
-				b.box.bg:SetAllPoints(b.box)
-				b.box.tick = b.box:CreateTexture(nil, "OVERLAY")
-				b.box.tick:SetSize(12, 12)
-				b.box.tick:SetPoint("CENTER", 0, 0)
-				UI.SetIcon(b.box.tick, "check")
+			if box and type(b.eluiBox) ~= "table" then
+				b.eluiBox = CreateFrame("Frame", nil, b)
+				b.eluiBox:SetSize(14, 14)
+				b.eluiBox:SetPoint("LEFT", 9, 0)
+				b.eluiBox.bg = U.Round(b.eluiBox, 3, "ARTWORK")
+				b.eluiBox.bg:SetAllPoints(b.eluiBox)
+				b.eluiBox.tick = b.eluiBox:CreateTexture(nil, "OVERLAY")
+				b.eluiBox.tick:SetSize(12, 12)
+				b.eluiBox.tick:SetPoint("CENTER", 0, 0)
+				UI.SetIcon(b.eluiBox.tick, "check")
 			end
-			if b.box then
-				b.box:SetShown(box)
-				b.box.checked = box and item.checked == true
-				b.box.tick:SetShown(b.box.checked)
-				b.box.bg:SetVertexColor(rgba(b.box.checked and T.accent or T.border))
-				b.box.tick:SetVertexColor(rgba(T.surface))
+			if type(b.eluiBox) == "table" then
+				b.eluiBox:SetShown(box)
+				b.eluiBox.checked = box and item.checked == true
+				b.eluiBox.tick:SetShown(b.eluiBox.checked)
+				b.eluiBox.bg:SetVertexColor(rgba(b.eluiBox.checked and T.accent or T.border))
+				b.eluiBox.tick:SetVertexColor(rgba(T.surface))
 			end
 			b.text:ClearAllPoints()
 			b.text:SetPoint("LEFT", (item.icon or box) and 30 or 10, 0)
