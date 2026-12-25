@@ -104,17 +104,19 @@
 -- U.RoundLazy (EverlookUI 45): a rounded box made when it is first shown, for highlights and selections.
 -- UI.List's icon(item) may return "class:MAGE" for the class picture (EverlookUI 46).
 -- A page drawn in the home before its container knows its width is 476 wide, not 200 (EverlookUI 47).
+-- UI.Header's line (and so the line under a page's title) may be a function: what is true now (EverlookUI 48).
+-- UI.Empty takes opt.shown, and a list's empty function may return false for "no line" (EverlookUI 49).
 --
 -- In the addons' copies the code from here on is one long string (sync.py writes it there, unchanged). The game compiles
 -- every copy it loads; this way only the copy that is used is compiled, the others are skipped (EverlookUI 37). The
 -- [copy] lines become the few lines of code that do it, so an error names the same line here and in every copy.
 -- The library's code is the plain text between the long brackets.
 local have = select(2, LibStub:GetLibrary("EverlookUI-1", true))
-if have and have >= 47 then return end -- another addon's copy is as new: this one isn't compiled
+if have and have >= 49 then return end -- another addon's copy is as new: this one isn't compiled
 local file = "@Interface/AddOns/" .. tostring((...)) .. "/Libs/EverlookUI/EverlookUI.lua"
-assert(loadstring(("\n"):rep(115) .. [==[
+assert(loadstring(("\n"):rep(117) .. [==[
 local LIB_ADDON = ... -- the folder of the addon whose copy this is (its Media\ sits next to this file)
-local MAJOR, MINOR = "EverlookUI-1", 47
+local MAJOR, MINOR = "EverlookUI-1", 49
 local UI = LibStub:NewLibrary(MAJOR, MINOR)
 if not UI then return end
 UI.version = MINOR
@@ -1349,6 +1351,16 @@ function UI.Header(stack, text, sub)
 		f.title:Hide()
 		if sub and not sec.desc then sec.desc = sub end
 		if app.current == sec.id and app.UpdatePageHeader then app:UpdatePageHeader() end
+		if type(sec.desc) == "function" then
+			-- a line that says what is true now: read again with the page, the header laid out again only when it changed
+			function f:Refresh()
+				local w = app.window
+				if not (w and w.pageDesc and app.current == sec.id and not app.searching and app.UpdatePageHeader) then return end
+				local ok, v = pcall(sec.desc)
+				v = ok and v ~= nil and tostring(v) or ""
+				if v ~= w.pageDescText then app:UpdatePageHeader() end
+			end
+		end
 		return stack:Add(f, 0, 0)
 	end
 	if stack.cards then
@@ -1362,10 +1374,20 @@ function UI.Header(stack, text, sub)
 		if sub then
 			s = Text(f, T.fontSmall + 1, T.muted)
 			s:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
-			s:SetText(sub)
+			if type(sub) == "function" then -- (EverlookUI 48) read again on Refresh
+				local function now() local ok, v = pcall(sub); return ok and v ~= nil and tostring(v) or "" end
+				s:SetText(now())
+				function f:Refresh()
+					local v = now()
+					if v ~= s:GetText() then s:SetText(v); stack:SetHeightOf(f, f.eluiMeasure(f, f.headW or (stack.outer - 2))) end
+				end
+			else
+				s:SetText(sub)
+			end
 			f.sub = s
 		end
 		f.eluiMeasure = function(_, width)
+			f.headW = width
 			title:SetWidth(width - 4)
 			if not s then return 16 end
 			s:SetWidth(width - 4)
@@ -1386,6 +1408,7 @@ function UI.Header(stack, text, sub)
 		local s = Text(f, T.fontSmall + 1, T.muted)
 		s:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
 		s:SetWidth(stack.width)
+		if type(sub) == "function" then local ok, v = pcall(sub); sub = ok and v ~= nil and tostring(v) or "" end
 		s:SetText(sub)
 		h = 34 + math.max(10, s:GetStringHeight())
 	end
@@ -2244,9 +2267,17 @@ do
 		local block = emptyBlock(g, stack.T, opt)
 		block:SetPoint("TOP", g, "TOP", 0, -14)
 		g.block, g.text, g.button = block, block.text, block.button
-		g.eluiMeasure = function(_, width) return block:Fit(width) + 28 end
-		function g:Refresh() stack:SetHeightOf(g, block:Fit(g.rowW or stack.width) + 28) end
-		return stack:Add(g, g.eluiMeasure(g, stack.width), 0)
+		-- opt.shown (a function, EverlookUI 49): while it says false the block is gone and takes no room, so a page can
+		-- keep it next to the list it stands in for
+		local function height(width)
+			local on = not opt.shown or opt.shown() and true or false
+			block:SetShown(on)
+			if not on then return 1 end
+			return block:Fit(width) + 28
+		end
+		g.eluiMeasure = function(self, width) self.rowW = width; return height(width) end
+		function g:Refresh() stack:SetHeightOf(g, height(g.rowW or stack.width)) end
+		return stack:Add(g, height(stack.width), 0)
 	end
 
 	-- Work in progress, the same everywhere: what it is doing, how far it is, a way to leave, and an end.
@@ -3220,9 +3251,15 @@ function UI.List(stack, opt)
 			f:SetScript("OnUpdate", nil)
 		end
 		for i = n + 1, #f.rows do f.rows[i].item = nil; f.rows[i]:Hide() end
-		if type(opt.empty) == "function" then empty:SetText(opt.empty() or "Nothing here yet.") end
-		empty:SetShown(n == 0)
-		local h = n == 0 and 24 or n * (rowH + 2)
+		-- the function may say false (EverlookUI 49): no line and no room, for a page that shows UI.Empty instead
+		local noLine = false
+		if type(opt.empty) == "function" then
+			local t = opt.empty()
+			noLine = t == false
+			empty:SetText(t or "Nothing here yet.")
+		end
+		empty:SetShown(n == 0 and not noLine)
+		local h = n == 0 and (noLine and 1 or 24) or n * (rowH + 2)
 		if #items > n then
 			f.more = f.more or Text(f, T.fontSmall + 1, T.muted)
 			f.more:ClearAllPoints()
@@ -5787,12 +5824,19 @@ function App:UpdatePageHeader()
 	f.pageTitle:SetWidth(math.max(120, textW))
 	f.pageDesc:SetWidth(math.max(120, textW))
 	f.pageTitle:SetText(s and s.title or "")
-	f.pageDesc:SetText(s and s.desc or "")
-	f.pageDesc:SetShown(s ~= nil and s.desc ~= nil and s.desc ~= "")
+	-- the line under the title may be a function (EverlookUI 48): what is true now, read again when the page refreshes
+	local desc = s and s.desc
+	if type(desc) == "function" then
+		local ok, v = pcall(desc)
+		desc = ok and v ~= nil and tostring(v) or ""
+	end
+	f.pageDescText = desc
+	f.pageDesc:SetText(desc or "")
+	f.pageDesc:SetShown(desc ~= nil and desc ~= "")
 	local off = f.headerOffset or 0
-	local textH = off + 20 + 22 + ((s and s.desc and s.desc ~= "") and (6 + math.ceil(f.pageDesc:GetStringHeight() or 12)) or 0) + 14
+	local textH = off + 20 + 22 + ((desc and desc ~= "") and (6 + math.ceil(f.pageDesc:GetStringHeight() or 12)) or 0) + 14
 	-- a page without a description takes only the room its title needs (EverlookUI 23)
-	local hasDesc = s and s.desc and s.desc ~= ""
+	local hasDesc = desc and desc ~= ""
 	local top = math.max(hasDesc and (HEADER_H + off) or 0, textH, ph > 0 and (off + 20 + ph + 12) or 0,
 		bannerH > 0 and (off + 10 + bannerH + 12) or 0)
 	if top ~= f.headerTop then
