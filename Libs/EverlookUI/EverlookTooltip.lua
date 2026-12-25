@@ -31,7 +31,7 @@
 --
 -- Solid background (Tip:SetSolid, on by default): an opaque layer under the game's own tooltip background, so
 -- nothing shows through. Left alone when a tooltip or UI skin addon (TipTac, ElvUI, ...) is loaded.
-local MAJOR, MINOR = "EverlookTooltip-1", 5
+local MAJOR, MINOR = "EverlookTooltip-1", 6
 local Tip = LibStub:NewLibrary(MAJOR, MINOR)
 if not Tip then return end
 Tip.version = MINOR
@@ -139,11 +139,11 @@ function Tip.Money(copper, opt)
 		copper = math.floor(copper / 100 + 0.5) * 100
 	end
 	local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
-	local parts = {}
-	if g > 0 then parts[#parts + 1] = group(g) .. GOLD end
-	if s > 0 then parts[#parts + 1] = s .. SILVER end
-	if c > 0 or #parts == 0 then parts[#parts + 1] = c .. COPPER end
-	return ((opt and opt.approx) and "~" or "") .. sign .. table.concat(parts, " ")
+	local out  -- (no table per price: a tooltip asks for several, EverlookTooltip 6)
+	if g > 0 then out = group(g) .. GOLD end
+	if s > 0 then out = (out and out .. " " or "") .. s .. SILVER end
+	if c > 0 or not out then out = (out and out .. " " or "") .. c .. COPPER end
+	return ((opt and opt.approx) and "~" or "") .. sign .. out
 end
 
 -- The parts of a note joined with " · ", skipping empty ones.
@@ -193,6 +193,7 @@ function Tip:Register(spec)
 	assert(type(spec) == "table" and spec.id and spec.add, "EverlookTooltip: Register needs id and add")
 	local list = self.contrib[spec.kind or "item"]
 	assert(list, "EverlookTooltip: kind is item or unit")
+	self.sorted = nil
 	for i, c in ipairs(list) do
 		if c.id == spec.id then list[i] = spec; return spec end
 	end
@@ -201,6 +202,7 @@ function Tip:Register(spec)
 end
 
 function Tip:Unregister(id)
+	self.sorted = nil
 	for _, list in pairs(self.contrib) do
 		for i = #list, 1, -1 do if list[i].id == id then table.remove(list, i) end end
 	end
@@ -212,14 +214,15 @@ end
 local Sink = {}
 Sink.__index = Sink
 
+local NO_OPT = {}  -- one for every row without options (read only), EverlookTooltip 6
 function Sink:Line(label, value, opt)
-	self.rows[#self.rows + 1] = { "line", label, value, opt or {} }
+	self.rows[#self.rows + 1] = { "line", label, value, opt or NO_OPT }
 end
 function Sink:Detail(label, value, opt)
-	self.rows[#self.rows + 1] = { "detail", label, value, opt or {} }
+	self.rows[#self.rows + 1] = { "detail", label, value, opt or NO_OPT }
 end
 function Sink:Text(label, text, opt)
-	self.rows[#self.rows + 1] = { "text", label, text, opt or {} }
+	self.rows[#self.rows + 1] = { "text", label, text, opt or NO_OPT }
 end
 -- Indented rows, at most opt.max (default 4), then "and N more" (opt.more = "more recipes" words it; never "and 1
 -- more": that row is shown instead). Items are strings or { text, right, color = { r, g, b }, rightColor }. Finer
@@ -291,19 +294,29 @@ end
 function Tip:Collect(kind, ctx, shift)
 	local list = self.contrib[kind]
 	if not list or #list == 0 then return {} end
-	local sorted = {}
-	for i, c in ipairs(list) do sorted[i] = c end
-	-- stable: equal orders keep their registration order
-	local pos = {}
-	for i, c in ipairs(sorted) do pos[c] = i end
-	table.sort(sorted, function(a, b)
-		local oa, ob = a.order or 100, b.order or 100
-		if oa ~= ob then return oa < ob end
-		return pos[a] < pos[b]
-	end)
+	-- sorted once per Register or Unregister, not for every tooltip (EverlookTooltip 6)
+	self.sorted = self.sorted or {}
+	local sorted = self.sorted[kind]
+	if not sorted then
+		sorted = {}
+		for i, c in ipairs(list) do sorted[i] = c end
+		-- stable: equal orders keep their registration order
+		local pos = {}
+		for i, c in ipairs(sorted) do pos[c] = i end
+		table.sort(sorted, function(a, b)
+			local oa, ob = a.order or 100, b.order or 100
+			if oa ~= ob then return oa < ob end
+			return pos[a] < pos[b]
+		end)
+		self.sorted[kind] = sorted
+	end
 	local lines, lastGroup = {}, nil
+	-- one sink for all of them, emptied after each (a Collect inside a Collect gets its own)
+	local sink = self.sink or setmetatable({ rows = {} }, Sink)
+	self.sink = nil
+	local rows = sink.rows
 	for _, c in ipairs(sorted) do
-		local sink = setmetatable({ rows = {} }, Sink)
+		for i = #rows, 1, -1 do rows[i] = nil end
 		local okAdd, err = pcall(c.add, sink, ctx)
 		if not okAdd then
 			local handler = geterrorhandler and geterrorhandler()
@@ -317,6 +330,8 @@ function Tip:Collect(kind, ctx, shift)
 			for _, l in ipairs(rendered) do lines[#lines + 1] = l end
 		end
 	end
+	for i = #rows, 1, -1 do rows[i] = nil end
+	self.sink = sink
 	return lines
 end
 

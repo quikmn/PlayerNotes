@@ -106,17 +106,20 @@
 -- A page drawn in the home before its container knows its width is 476 wide, not 200 (EverlookUI 47).
 -- UI.Header's line (and so the line under a page's title) may be a function: what is true now (EverlookUI 48).
 -- UI.Empty takes opt.shown, and a list's empty function may return false for "no line" (EverlookUI 49).
+-- UI.Cards takes opt.icon(item) (a picture at the card's top left, dimmed while its switch is off) and a taller card
+-- shows more lines of detail; a UI.OpenPopup item with checked = true / false shows a ticked or empty box
+-- (EverlookUI 50).
 --
 -- In the addons' copies the code from here on is one long string (sync.py writes it there, unchanged). The game compiles
 -- every copy it loads; this way only the copy that is used is compiled, the others are skipped (EverlookUI 37). The
 -- [copy] lines become the few lines of code that do it, so an error names the same line here and in every copy.
 -- The library's code is the plain text between the long brackets.
 local have = select(2, LibStub:GetLibrary("EverlookUI-1", true))
-if have and have >= 49 then return end -- another addon's copy is as new: this one isn't compiled
+if have and have >= 50 then return end -- another addon's copy is as new: this one isn't compiled
 local file = "@Interface/AddOns/" .. tostring((...)) .. "/Libs/EverlookUI/EverlookUI.lua"
-assert(loadstring(("\n"):rep(117) .. [==[
+assert(loadstring(("\n"):rep(120) .. [==[
 local LIB_ADDON = ... -- the folder of the addon whose copy this is (its Media\ sits next to this file)
-local MAJOR, MINOR = "EverlookUI-1", 49
+local MAJOR, MINOR = "EverlookUI-1", 50
 local UI = LibStub:NewLibrary(MAJOR, MINOR)
 if not UI then return end
 UI.version = MINOR
@@ -1672,11 +1675,19 @@ function UI.Cards(stack, opt)
 		c.bg:SetVertexColor(rgba(T.card))
 		c.title = Text(c, T.font + 1, T.text)
 		c.title:SetWordWrap(false)
-		c.title:SetPoint("TOPLEFT", 12, -10)
+		local left = 12
+		if opt.icon then -- EverlookUI 50
+			c.icon = c:CreateTexture(nil, "ARTWORK")
+			c.icon:SetSize(22, 22)
+			c.icon:SetPoint("TOPLEFT", 12, -10)
+			left = 42
+		end
+		c.title:SetPoint("TOPLEFT", left, -10)
 		c.detail = Text(c, T.fontSmall + 1, T.muted)
-		c.detail:SetPoint("TOPLEFT", 12, -29)
+		c.detail:SetPoint("TOPLEFT", left, -29)
 		c.detail:SetPoint("RIGHT", -12, 0)
-		if c.detail.SetMaxLines then c.detail:SetMaxLines(2) end
+		-- as many lines as the card has room for: two in the usual 66, three from 82
+		if c.detail.SetMaxLines then c.detail:SetMaxLines(math.max(2, math.floor((H - 34) / 16))) end
 		c.gear = c:CreateTexture(nil, "ARTWORK")
 		c.gear:SetSize(14, 14)
 		c.gear:SetPoint("TOPRIGHT", opt.toggle and -56 or -12, -10)
@@ -1735,6 +1746,19 @@ function UI.Cards(stack, opt)
 			c.detail:SetText(opt.detail and opt.detail(item) or "")
 			local on = not opt.toggle or opt.toggle.get(item) and true or false
 			c.title:SetTextColor(rgba(on and T.text or T.muted))
+			if c.icon then
+				local icon = opt.icon(item)
+				c.icon:SetShown(icon ~= nil)
+				if icon and UI.IsIconName(icon) then
+					UI.SetIcon(c.icon, icon)
+					c.icon:SetVertexColor(rgba(T.accent))
+				elseif icon then
+					c.icon:SetTexture(icon)
+					c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+					c.icon:SetVertexColor(1, 1, 1)
+				end
+				c.icon:SetAlpha(on and 1 or 0.4)
+			end
 			c.gear:SetShown(opt.onClick ~= nil and c.has)
 			if c.pill then c.pill:SetOn(on) end
 			c:Show()
@@ -2671,7 +2695,8 @@ UI.ClosePopup = ClosePopup
 function UI.IsPopupShown() return popup ~= nil and popup:IsShown() end
 function UI.PopupFrames() return popup, catcher end -- (for tests and a window manager)
 
--- items = { { value, text, icon?, title? }, ... }. A title row can't be clicked.
+-- items = { { value, text, icon?, title?, checked? }, ... }. A title row can't be clicked. checked = true / false shows
+-- a ticked / an empty box before the text (EverlookUI 50); nil: no box.
 -- opts.width overrides the owner's width; opts.atCursor opens it at the mouse.
 local POPUP_ROWS = 14
 local function OpenPopup(owner, items, current, onPick, opts)
@@ -2764,8 +2789,27 @@ local function OpenPopup(owner, items, current, onPick, opts)
 			b:SetPoint("RIGHT", count > rows and -12 or -3, 0)
 			b.icon:SetShown(item.icon ~= nil)
 			if item.icon then b.icon:SetTexture(item.icon) end
+			local box = item.checked ~= nil and not item.icon and not item.title
+			if box and not b.box then
+				b.box = CreateFrame("Frame", nil, b)
+				b.box:SetSize(14, 14)
+				b.box:SetPoint("LEFT", 9, 0)
+				b.box.bg = U.Round(b.box, 3, "ARTWORK")
+				b.box.bg:SetAllPoints(b.box)
+				b.box.tick = b.box:CreateTexture(nil, "OVERLAY")
+				b.box.tick:SetSize(12, 12)
+				b.box.tick:SetPoint("CENTER", 0, 0)
+				UI.SetIcon(b.box.tick, "check")
+			end
+			if b.box then
+				b.box:SetShown(box)
+				b.box.checked = box and item.checked == true
+				b.box.tick:SetShown(b.box.checked)
+				b.box.bg:SetVertexColor(rgba(b.box.checked and T.accent or T.border))
+				b.box.tick:SetVertexColor(rgba(T.surface))
+			end
 			b.text:ClearAllPoints()
-			b.text:SetPoint("LEFT", item.icon and 30 or 10, 0)
+			b.text:SetPoint("LEFT", (item.icon or box) and 30 or 10, 0)
 			b.text:SetPoint("RIGHT", -10, 0)
 			U.SetFont(b.text, T.font)
 			if item.font then pcall(b.text.SetFont, b.text, item.font, T.font + 1, "") end -- a font shows itself
