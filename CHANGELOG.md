@@ -2,7 +2,7 @@
 
 ## v0.5.7 (2026-12-25)
 - The picture sits behind the heading of the notes window now, so the list starts higher.
-- The line on it says what you have: "12 notes, 3 of them this week". The card in /edb says the same.
+- The line on it says what you have: "12 notes, 3 of them this week". The card in /edb says the same. While you search it says how many match, so the count row under the target button is gone.
 - A search that finds nothing says so ("No note has ... in it"), and a name without a note says that Enter adds one. Before, both said "No notes yet".
 - A note from the last 30 days says how old it is ("3 days ago") in the list; older ones show the date. The tooltip on a row shows the date as before.
 - Lighter in a raid: when the group changes, a member who is still the same player is not worked out again.

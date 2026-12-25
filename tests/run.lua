@@ -721,17 +721,19 @@ step("notes window: the count follows the search", function()
 	ns.Set("Delta", nil, "two")
 	ns.app:Open("notes")
 	local stack = ns.app.sections.notes.stack
-	local search, stat
+	local search
 	for _, e in ipairs(stack.entries) do
 		local f = e.frame
 		if f and f.box and not search then search = f end
-		if f and f.value then stat = f end
+		check(not (f and f.value and f.label and f.label.GetText and f.label:GetText() == "Notes"), "no count row under the button: the line on the picture says it")
 	end
+	local desc = ns.app.window.pageDesc
 	search.box:SetText("gamma")
 	search.box:GetScript("OnTextChanged")(search.box, true)
-	check(stat.value:GetText():find("1 of", 1, true), "count: " .. tostring(stat.value:GetText()))
+	check(desc:GetText():find("^1 of %d+ notes matches$"), "count while searching: " .. tostring(desc:GetText()))
 	search.box:SetText("")
 	search.box:GetScript("OnTextChanged")(search.box, true)
+	eq(desc:GetText(), ns.Summary(), "and back to what is true now")
 	ns.app:Close()
 	ns.Delete("Gamma"); ns.Delete("Delta")
 end)
@@ -917,11 +919,11 @@ step("notes list: read once until a note or the search changes; empty says why; 
 	-- the line under the title says what is true now
 	local a, z = ns.Get("Amy"), ns.Get("Zed")
 	a.date, z.date = time() - 20 * 86400, time() - 86400
-	eq(ns.Summary(), "2 notes, 1 of them this week. Click one to edit it.")
+	eq(ns.Summary(), "2 notes, 1 of them this week")
 	ns.Changed()
-	eq(ns.app.window.pageDesc:GetText(), "2 notes, 1 of them this week. Click one to edit it.", "on the page")
-	z.date = time() - 20 * 86400; eq(ns.Summary(), "2 notes. Click one to edit it.")
-	a.date, z.date = time(), time(); eq(ns.Summary(), "2 notes, all from this week. Click one to edit it.")
+	eq(ns.app.window.pageDesc:GetText(), "2 notes, 1 of them this week", "on the page")
+	z.date = time() - 20 * 86400; eq(ns.Summary(), "2 notes")
+	a.date, z.date = time(), time(); eq(ns.Summary(), "2 notes, all from this week")
 	ns.db.notes = {}
 	ns.Changed()
 	eq(ns.Summary(), "No notes yet.")

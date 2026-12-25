@@ -118,7 +118,7 @@ local function Count()
 	return n
 end
 
--- "12 notes, 3 of them this week. Click one to edit it." or "No notes yet."
+-- "12 notes, 3 of them this week" or "No notes yet."
 function ns.Summary()
 	local n, week = 0, 0
 	local since = time() - 7 * 86400
@@ -130,7 +130,7 @@ function ns.Summary()
 	local s = n == 1 and "1 note" or (n .. " notes")
 	if week == n then s = s .. (n == 1 and ", from this week" or ", all from this week")
 	elseif week > 0 then s = s .. ", " .. week .. " of them this week" end
-	return s .. ". Click one to edit it."
+	return s
 end
 
 local function TargetName()
@@ -139,7 +139,14 @@ local function TargetName()
 end
 
 app:Section("notes", "Notes", function(stack)
-	UI.Header(stack, "Notes", ns.Summary) -- the line under the title: what is true now
+	-- the line under the title: what is true now; while you search, how many notes match
+	UI.Header(stack, "Notes", function()
+		if search ~= "" then
+			local all = Count()
+			return #ns.Filtered() .. " of " .. (all == 1 and "1 note" or (all .. " notes")) .. (#ns.Filtered() == 1 and " matches" or " match")
+		end
+		return ns.Summary()
+	end)
 	local list
 	-- One box: typing searches names and notes; the button (or Enter on a player's name) adds or edits that
 	-- player's note. A bad name says why, with an example.
@@ -162,7 +169,7 @@ app:Section("notes", "Notes", function(stack)
 	end
 	UI.Input(stack, {
 		placeholder = "Search, or a name to add a note", width = 300,
-		-- the count line ("2 of 9 match") follows the search too
+		-- the line on the picture ("2 of 9 notes match") follows the search too
 		onChange = function(text) search = U.Trim(text or ""); stack:RefreshAll() end,
 		button = { label = "Add / edit note", width = 140, style = "accent", onClick = addNote },
 		-- Enter adds a note only when the words are a player's name and no note text matches them (that is a
@@ -180,10 +187,6 @@ app:Section("notes", "Notes", function(stack)
 			row.buttons[1]:SetUsable(n ~= nil)
 		end,
 	})
-	UI.Stat(stack, "Notes", function()
-		local all, shown = Count(), #ns.Filtered()
-		return search ~= "" and (shown .. " of " .. all .. " match") or tostring(all)
-	end)
 	-- nothing to list: say which of the two it is (no notes at all, or none with these words)
 	local function emptyText()
 		if Count() == 0 then return false end -- the block below says it
@@ -251,7 +254,7 @@ if UI.RegisterHomePage then
 		status = function()
 			local n = Count()
 			if n == 0 then return "No notes yet. Right-click a player > Add note." end
-			return (ns.Summary():gsub("%. Click one to edit it%.$", ""))
+			return ns.Summary()
 		end,
 		rows = {
 			{ label = "Notes list", icon = "list", desc = "Every note, with a search over names and notes.",
