@@ -115,11 +115,11 @@
 -- [copy] lines become the few lines of code that do it, so an error names the same line here and in every copy.
 -- The library's code is the plain text between the long brackets.
 local have = select(2, LibStub:GetLibrary("EverlookUI-1", true))
-if have and have >= 53 then return end -- another addon's copy is as new: this one isn't compiled
+if have and have >= 54 then return end -- another addon's copy is as new: this one isn't compiled
 local file = "@Interface/AddOns/" .. tostring((...)) .. "/Libs/EverlookUI/EverlookUI.lua"
 assert(loadstring(("\n"):rep(120) .. [==[
 local LIB_ADDON = ... -- the folder of the addon whose copy this is (its Media\ sits next to this file)
-local MAJOR, MINOR = "EverlookUI-1", 53
+local MAJOR, MINOR = "EverlookUI-1", 54
 local UI = LibStub:NewLibrary(MAJOR, MINOR)
 if not UI then return end
 UI.version = MINOR
@@ -2086,11 +2086,30 @@ do
 		tex:Show()
 		return icon ~= nil
 	end
+	-- UI.WhenItem(item, fn): fn runs once when the game has the item's data. Safe whatever the caller does
+	-- (EverlookUI 54): the same function for the same item is kept once; what arrives in one frame is collected and
+	-- each function runs once, on the next frame; an item the game says it doesn't have is not asked for again this
+	-- session, and no item is asked for more than WAIT_ASKS times. False when nothing is waited for.
 	local waiting, waitCount, waitFrame, waitUntil, waitTimer = {}, 0, nil, 0, false
+	local waitGone, waitAsked, WAIT_ASKS = {}, {}, 3
+	local due, dueSet, dueTimer, running = {}, {}, false, {}
 	local function waitEnd()
 		for k in pairs(waiting) do waiting[k] = nil end
 		waitCount = 0
 		if waitFrame then waitFrame:UnregisterEvent("GET_ITEM_INFO_RECEIVED") end
+	end
+	local function waitRun()
+		dueTimer = false
+		local n = #due
+		if n == 0 then return end
+		-- (taken out first: a function may ask again, which fills the lists anew)
+		for i = 1, n do running[i] = due[i]; due[i] = nil; dueSet[running[i]] = nil end
+		for i = 1, n do
+			local fn = running[i]
+			running[i] = nil
+			local ok, err = pcall(fn)
+			if not ok then oops(err) end
+		end
 	end
 	local function waitCheck()
 		waitTimer = false
@@ -2108,20 +2127,27 @@ do
 		if not id or type(fn) ~= "function" then return false end
 		if not waitFrame then
 			waitFrame = CreateFrame("Frame")
-			waitFrame:SetScript("OnEvent", function(_, _, got)
+			waitFrame:SetScript("OnEvent", function(_, _, got, success)
 				local list = waiting[got]
 				if not list then return end
+				if success == false then waitGone[got] = true end -- the game has no such item: never asked for again
 				waiting[got] = nil
 				waitCount = waitCount - 1
 				if waitCount <= 0 then waitEnd() end
 				for i = 1, #list do
-					local ok, err = pcall(list[i])
-					if not ok then oops(err) end
+					local f = list[i]
+					if not dueSet[f] then dueSet[f] = true; due[#due + 1] = f end
+				end
+				if not dueTimer and #due > 0 then
+					dueTimer = true
+					C_Timer.After(0, waitRun)
 				end
 			end)
 		end
 		local list = waiting[id]
 		if not list then
+			if waitGone[id] or (waitAsked[id] or 0) >= WAIT_ASKS then return false end
+			waitAsked[id] = (waitAsked[id] or 0) + 1
 			list = {}
 			waiting[id] = list
 			waitCount = waitCount + 1
@@ -2129,6 +2155,7 @@ do
 			local ask = C_Item and C_Item.RequestLoadItemDataByID
 			if ask then pcall(ask, id) end
 		end
+		for i = 1, #list do if list[i] == fn then return true end end -- asked at every paint: kept once
 		list[#list + 1] = fn
 		waitUntil = GetTime() + 20
 		if not waitTimer then
@@ -7811,6 +7838,8 @@ function UI.OpenHomeAddon(folder, tab)
 	if not (h and h.openAddon) then return false end
 	local ok, r = pcall(h.openAddon, folder, tab)
 	if not ok then report(r) return false end
+	-- its page was drawn already: the tab asked for is run now (EverlookUI 54; before, nothing happened)
+	if r ~= false and tab ~= nil and UI.OpenHomeTab then UI.OpenHomeTab(folder, tab, nil, true) end
 	return r ~= false
 end
 function UI.HomeDungeonsShown()
@@ -8899,12 +8928,51 @@ function UI.HomeView(parent, opts)
 		if self:IsShown() then draw(self) else self:Show() end -- OnShow draws it
 	end
 	function v:Refresh() draw(self) end
+	UI.homeViews = UI.homeViews or setmetatable({}, { __mode = "k" })
+	UI.homeViews[v] = true
 	v:SetScript("OnShow", function(self) draw(self) end)
 	v:SetScript("OnHide", function(self)
 		self:Release()
 		self.autoFor = nil
 	end)
 	return v
+end
+
+-- The home view that shows `folder`'s page now, and the number of its tab called `label` (EverlookUI 54).
+local function homeTab(folder, label)
+	for v in pairs(UI.homeViews or {}) do
+		if v.folder == folder and v.Run and v:IsVisible() then
+			for i, d in ipairs(v.tabDefs or {}) do
+				if homeValue(d.label) == label then return v, i, d end
+			end
+			return v
+		end
+	end
+end
+-- UI.MarkHomeTab(folder, label): the page of `folder` drawn in the home now shows what its tab `label` shows (a window
+-- with several pages changed its own page). The mark moves and the tab is remembered; nothing is run. False when the
+-- home isn't showing that addon with something drawn, or has no such tab.
+function UI.MarkHomeTab(folder, label)
+	local v, i = homeTab(folder, label)
+	if not (v and i and v.hosted) then return false end
+	if v.hosted.tab ~= i then
+		v.hosted.tab = i
+		v:Remember(i)
+		local ok, err = pcall(v.Paint, v)
+		if not ok then report(err) end
+	end
+	return true
+end
+-- UI.OpenHomeTab(folder, label, fn): while the home shows `folder`'s page, what fn opens (default: what a click on the
+-- tab `label` opens) is drawn there under that tab. True when it ran; false otherwise (the caller opens its window).
+function UI.OpenHomeTab(folder, label, fn, unlessShown)
+	local v, i, d = homeTab(folder, label)
+	if not (v and i) then return false end
+	if unlessShown and v.hosted and v.hosted.tab == i then return true end
+	fn = type(fn) == "function" and fn or d.onClick
+	if type(fn) ~= "function" then return false end
+	v:Run(fn, i)
+	return true
 end
 
 ------------------------------------------------------------------------
