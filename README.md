@@ -19,6 +19,7 @@ In the note window, Enter saves and Escape closes. Saving an empty note deletes 
 - **Chat**: their messages get a short `[note]` in front (say, yell, whispers, party, raid, guild, channels, instance chat).
 - **Right-click menu**: the note sits under their name.
 - **Joining your group**: one chat line, "Player Notes: Name — note".
+- **When you ignore someone**: "Ignored - 1 Jan 2027 22:41" goes in front of their note (or becomes it), however you ignore them. Stop ignoring them and the line comes off; your own text stays. Players already on your ignore list get "Ignored" without a date. `/note set ignored off` turns it off.
 - **Lists**: hover a player in the group finder (Looking for Group browse list: the leader and members), the who list, your friends list or a guild/community roster and a small note box appears beside it.
 
 Names are matched without regard to case; players on your own realm can be written without the realm.

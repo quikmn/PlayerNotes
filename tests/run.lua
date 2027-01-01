@@ -964,6 +964,136 @@ step("group: a member who is still the same player costs no new table and no new
 	ns.ScanGroup(true)
 end)
 
+step("ignore: a note with the date when you ignore someone, the line comes off again, your own text stays", function()
+	local savedNotes, savedFL = ns.db.notes, C_FriendList
+	ns.db.notes, ns.db.ignoreLists = {}, {}
+	local ignores = {}
+	C_FriendList = setmetatable({
+		GetNumIgnores = function() return #ignores end,
+		GetIgnoreName = function(i) return ignores[i] end,
+	}, { __index = savedFL })
+	local function remove(name) for i, n in ipairs(ignores) do if n == name then table.remove(ignores, i) end end end
+	local function fire() MOCK.Fire("IGNORELIST_UPDATE") end
+	ns.IgnoreReset()
+	MOCK.secretsOn = false
+	MOCK.time = 1000
+	-- first run on this character: Old and Gank were on the list before; we don't know when, so no date
+	ignores = { "Old", "Gank-Otherrealm" }
+	ns.Set("Gank", "Otherrealm", "camped me in STV")
+	MOCK.Fire("PLAYER_LOGIN")
+	fire()
+	eq(ns.Get("Old").text, "Ignored", "first run: no made-up date")
+	eq(ns.Get("Gank-Otherrealm").text, "Ignored; camped me in STV", "first run: in front of your own text")
+	check(PlayerNotesDB.ignoreLists["tester-mockrealm"]["old-mockrealm"], "this character's list is kept by its key")
+	-- later in the session: you ignore Bob; the note says when, in local time, 24 h
+	MOCK.time = 1000 + 60
+	local t = os.time({ year = 2027, month = 1, day = 1, hour = 22, min = 41 })
+	time = function() return t end
+	eq(ns.Stamp(t), "1 Jan 2027 22:41", "the date and time")
+	ignores[#ignores + 1] = "Bob"
+	fire()
+	local e = ns.Get("Bob")
+	eq(e.text, "Ignored - 1 Jan 2027 22:41", "a new note")
+	eq(e.date, t, "dated when you ignored")
+	fire()
+	eq(ns.Get("Bob").text, "Ignored - 1 Jan 2027 22:41", "a second update adds nothing")
+	-- a note you write later goes after the line; the line is still ours
+	ns.Set("Bob", nil, "Ignored - 1 Jan 2027 22:41; spams trade")
+	eq(ns.Get("Bob").auto, "Ignored - 1 Jan 2027 22:41", "still ours after your edit")
+	-- a long note of yours is kept whole
+	local long = string.rep("x", 255)
+	ns.Set("Zed", nil, long)
+	ignores[#ignores + 1] = "Zed"
+	fire()
+	eq(ns.Get("Zed").text, "Ignored - 1 Jan 2027 22:41; " .. long, "nothing of your text cut")
+	eq(ns.MaxLen(ns.Get("Zed")), 255 + #"Ignored - 1 Jan 2027 22:41; ", "the editor has room for both")
+	ns.Set("Zed", nil, ns.Get("Zed").text)
+	eq(ns.Get("Zed").text, "Ignored - 1 Jan 2027 22:41; " .. long, "saving it again in the editor keeps it whole")
+	-- unignore: only our line goes
+	remove("Bob"); remove("Zed")
+	fire()
+	eq(ns.Get("Bob").text, "spams trade", "your text stays")
+	check(ns.Get("Bob").auto == nil, "and is yours alone")
+	eq(ns.Get("Zed").text, long, "long text stays")
+	remove("Old")
+	fire()
+	eq(ns.Get("Old"), nil, "a note that was only the line goes")
+	-- a line you changed yourself is yours: it stays
+	ignores[#ignores + 1] = "Amy"
+	fire()
+	ns.Set("Amy", nil, "Ignored for ninja looting")
+	remove("Amy")
+	fire()
+	eq(ns.Get("Amy").text, "Ignored for ninja looting", "your own words are never taken off")
+	-- an "Ignored" line already there is not added twice
+	ns.Set("Cal", nil, "Ignored - long ago")
+	ignores[#ignores + 1] = "Cal"
+	fire()
+	eq(ns.Get("Cal").text, "Ignored - long ago", "no second line")
+	remove("Cal"); fire()
+	eq(ns.Get("Cal").text, "Ignored - long ago", "and not ours to take off")
+	-- two names new in one update: not one ignore, so no date
+	ignores[#ignores + 1] = "Dee"; ignores[#ignores + 1] = "Eve"
+	fire()
+	eq(ns.Get("Dee").text, "Ignored", "time unknown"); eq(ns.Get("Eve").text, "Ignored", "time unknown")
+	-- another character ignores Dee too: the line stays until neither does
+	local me = MOCK.units.player
+	MOCK.units.player = { name = "Alt" }
+	ns.IgnoreReset()
+	ignores = { "Dee" }
+	MOCK.Fire("PLAYER_LOGIN"); fire()
+	eq(ns.Get("Dee").text, "Ignored", "one line for both")
+	check(ns.Get("Dee").autoBy["alt-mockrealm"] and ns.Get("Dee").autoBy["tester-mockrealm"], "both characters")
+	check(ns.Get("Eve"), "the alt's list doesn't have Eve: her note stays")
+	MOCK.units.player = me
+	ns.IgnoreReset()
+	ignores = { "Eve" }
+	MOCK.Fire("PLAYER_LOGIN"); fire()
+	check(ns.Get("Dee"), "still ignored on the alt")
+	ns.Get("Dee").autoBy["alt-mockrealm"] = nil
+	check(ns.Get("Eve"), "Eve still ignored here")
+	-- the list at login: a name added elsewhere gets no date, a still-empty list takes nothing away
+	ns.IgnoreReset()
+	MOCK.time = 5000
+	MOCK.Fire("PLAYER_LOGIN")
+	ignores = {}
+	ns.db.ignoreLists["tester-mockrealm"]["dee-mockrealm"] = true
+	fire()
+	check(ns.Get("Eve") and ns.Get("Eve").text == "Ignored", "an empty list may not have arrived: nothing removed")
+	ignores = { "Eve", "Fay" }
+	MOCK.time = 5002
+	fire()
+	eq(ns.Get("Fay").text, "Ignored", "the list the server sends at login: no date")
+	-- a name that can't be read (secret, in an instance): nothing is removed
+	ignores = { "Eve", S("Fay") }
+	MOCK.time = 6000
+	fire()
+	check(ns.Get("Fay"), "unreadable name: not taken as unignored")
+	-- switched off: nothing written
+	ns.db.options.ignored = false
+	ignores = { "Eve", "Fay", "Gus" }
+	fire()
+	eq(ns.Get("Gus"), nil, "off: no note")
+	ns.db.options.ignored = true
+	eq(ns.ParseSlash("set ignored off").cmd, "setting", "/note set ignored off")
+	-- shows where notes show: the tooltip and chat
+	time = os.time
+	ns.Set("Fay", nil, "Ignored - 1 Jan 2027 22:41; spams trade")
+	local lines = {}
+	GameTooltip.AddLine = function(_, x) lines[#lines + 1] = x end
+	GameTooltip.GetUnit = function() return "Fay", "mouseover" end
+	MOCK.units.mouseover = { name = "Fay" }
+	MOCK.tooltipCalls[Enum.TooltipDataType.Unit](GameTooltip, {})
+	local plain = lines[2] and lines[2]:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+	eq(plain, "Note  Ignored - 1 Jan 2027 22:41; spams trade", "in the tooltip")
+	MOCK.secretsOn = true
+	ns.db.notes, ns.db.ignoreLists = savedNotes, {}
+	C_FriendList = savedFL
+	MOCK.units.mouseover = nil
+	ns.IgnoreReset()
+	ns.Changed()
+end)
+
 step("no errors reported", function()
 	check(#MOCK.errors == 0, "errors: " .. table.concat(MOCK.errors, "\n"))
 end)

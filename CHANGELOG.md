@@ -1,6 +1,7 @@
 # Changelog
 
-## v0.5.7 (2026-12-25)
+## v0.5.7 (2027-01-01)
+- Ignoring a player puts "Ignored - 1 Jan 2027 22:41" in front of their note, or makes it their note. It works however you ignore: /ignore, the right-click menu, the friends window or another addon. Stop ignoring them and that line comes off again; what you wrote yourself stays. Players who were already on your ignore list get just "Ignored", because the game doesn't say when you ignored them. Turn it off in Settings > Automatic notes, or with /note set ignored off.
 - The picture sits behind the heading of the notes window now, so the list starts higher.
 - The line on it says what you have: "12 notes, 3 of them this week". The card in /edb says the same. While you search it says how many match, so the count row under the target button is gone.
 - A search that finds nothing says so ("No note has ... in it"), and a name without a note says that Enter adds one. Before, both said "No notes yet".

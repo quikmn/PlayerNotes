@@ -47,6 +47,7 @@ local KEYWORDS = {
 	groupJoin = { "party", "raid", "alert", "joins", "warning" },
 	hover = { "lfg", "group finder", "who list", "friends list", "guild roster" },
 	color = { "colour", "text" },
+	ignored = { "ignore", "ignore list", "blocked", "/ignore" },
 }
 local function Opt(key, kind, label, desc, extra)
 	local def = {
@@ -64,6 +65,8 @@ Opt("chatLength", "number", "How much of the note chat shows (letters)", "A long
 	{ min = 10, max = 120, step = 5, disabled = function() return not O().chat end })
 Opt("menu", "bool", "Under their name in right-click menus", "Add note / Edit note is always in the menu.")
 Opt("groupJoin", "bool", "A chat line when a noted player joins your group")
+Opt("ignored", "bool", "A note when you ignore a player",
+	"\"Ignored - 1 Jan 2027 22:41\" goes in front of their note; it comes off when you stop ignoring them. Your own text stays.")
 Opt("hover", "bool", "Beside the group finder, who, friends and guild lists", "A small note box next to the list's own tooltip.")
 -- the shared EverlookTooltip switch: an opaque tooltip background (saved with the options)
 do
@@ -222,6 +225,8 @@ app:Section("options", "Settings", function(stack)
 	app:Widget(stack, "menu")
 	app:Widget(stack, "groupjoin")
 	app:Widget(stack, "hover")
+	UI.Header(stack, "Automatic notes")
+	app:Widget(stack, "ignored")
 	UI.Header(stack, "Look")
 	app:Widget(stack, "color")
 	UI.Header(stack, "Privacy")

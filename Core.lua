@@ -21,10 +21,11 @@ ns.OPTION_DEFAULTS = {
 	menu = true,         -- the note under the name in right-click menus (Add/Edit note is always there)
 	groupJoin = true,    -- a chat line when a noted player joins your group
 	hover = true,        -- the note box beside group finder, who, friends and guild lists
+	ignored = true,      -- "Ignored - <date>" in front of the note of a player you ignore (Ignore.lua)
 	color = { 1, 0.70, 0.28 },
 }
 -- Setting names for "/note set <setting> <value>" (Window.lua defines them; the parser only needs the names).
-ns.SETTING_KEYS = { tooltip = true, chat = true, chatlength = true, menu = true, groupjoin = true, hover = true, color = true }
+ns.SETTING_KEYS = { tooltip = true, chat = true, chatlength = true, menu = true, groupjoin = true, hover = true, ignored = true, color = true }
 
 function ns.Opt(key)
 	local o = ns.db and ns.db.options
@@ -157,10 +158,11 @@ function ns.Get(name, realm)
 	return old and Notes()[old] or nil
 end
 
-function ns.Clean(text)
+function ns.Clean(text, maxLen)
 	if not U.Plain(text) then return "" end
+	maxLen = maxLen or ns.MAX_LEN
 	text = U.Trim((text:gsub("[%c]+", " ")))
-	if #text > ns.MAX_LEN then text = U.Short(text, ns.MAX_LEN - 3) end
+	if #text > maxLen then text = U.Short(text, maxLen - 3) end
 	return text
 end
 
@@ -168,9 +170,13 @@ end
 function ns.Set(name, realm, text)
 	local key, n, r = ns.Key(name, realm)
 	if not key then return nil end
-	text = ns.Clean(text)
 	local nameless = Nameless(key, r)
 	local old = Notes()[key] or (nameless and Notes()[nameless])
+	-- the "Ignored - <date>" line in front (Ignore.lua) stays ours while the note still starts with it
+	local auto = old and old.auto
+	local raw = U.Plain(text) and U.Trim(text)
+	if auto and not (raw and (raw == auto or raw:sub(1, #auto + 2) == auto .. "; ")) then auto = nil end
+	text = ns.Clean(text, auto and ns.MaxLen(old) or nil)
 	if nameless then Notes()[nameless] = nil end
 	if text == "" then
 		Notes()[key] = nil
@@ -179,6 +185,7 @@ function ns.Set(name, realm, text)
 	end
 	-- saving the same text again keeps the date it was set
 	local entry = { name = n, realm = r, text = text, date = old and old.text == text and old.date or time() }
+	if auto then entry.auto, entry.autoBy = auto, old.autoBy end
 	Notes()[key] = entry
 	ns.Changed()
 	return entry
@@ -365,6 +372,8 @@ function ns.InitDB()
 		if PlayerNotesDB.options[k] == nil then PlayerNotesDB.options[k] = type(v) == "table" and { v[1], v[2], v[3] } or v end
 	end
 	if type(PlayerNotesDB.realmNames) ~= "table" then PlayerNotesDB.realmNames = {} end
+	-- each character's ignore list as last seen (Ignore.lua): { ["me-realm"] = { ["bob-realm"] = true } }
+	if type(PlayerNotesDB.ignoreLists) ~= "table" then PlayerNotesDB.ignoreLists = {} end
 	ns.db = PlayerNotesDB
 	ns.RepairRealms()
 	ns.ApplyColor()

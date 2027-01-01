@@ -170,6 +170,7 @@ local function Build()
 		local label = ns.Label({ name = n, realm = r })
 		self.titleBar:SetTitle("Note on " .. label)
 		local e = ns.Get(n, r)
+		self.box:SetMaxLetters(ns.MaxLen(e)) -- room for the "Ignored - <date>" line in front
 		self.box:SetText(e and e.text or "")
 		self.info:SetText(e and ("Set " .. ns.Date(e) .. ". Enter saves, Escape cancels.") or "Enter saves, Escape cancels.")
 		self.del.armed = nil
